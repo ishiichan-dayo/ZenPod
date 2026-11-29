@@ -130,6 +130,10 @@ export interface TransferSummary {
   /** 送った動画・写真の数 (added には入らない) */
   videos: number;
   photos: number;
+  /** 重複をアルバム単位で判断したとき、転送を始めたときに iPod にあったアルバム (スキップした・入れ替えた) */
+  albumsOnIpod: string[];
+  /** アルバム単位の上書きで消した、今回送らなかった曲の数 */
+  removed: number;
 }
 
 export type SortKey =

@@ -22,7 +22,7 @@ import { findTrack, playTrack, player, stopPlayer } from "./player";
 import { applySnapshot, renderAll } from "./render";
 import { renderRows } from "./rows";
 import { renderSidebar, selectView } from "./sidebar";
-import { CONVERT_LOSSY, convertOptions, startTransfer } from "./transfer";
+import { CONVERT_LOSSY, convertOptions, duplicatesByAlbum, startTransfer } from "./transfer";
 import type { DuplicatePolicy } from "./transfer";
 
 export function loadPcFolders(): string[] {
@@ -230,10 +230,11 @@ function askOverwrite(total: number, dup: number): Promise<DuplicatePolicy | nul
       `<h3>${esc(tr("転送済みの曲があります"))}</h3>
        <p>${esc(all ? tr("選んだ {n} 曲はすべて、iPod に同じ曲があります。上書きしますか？", { n: total.toLocaleString() }) : tr("選んだ {n} 曲のうち {a} 曲は、iPod に同じ曲があります。上書きしますか？", { n: total.toLocaleString(), a: dup.toLocaleString() }))}</p>
        <p class="muted">${esc(tr("上書きしても、再生回数・評価・プレイリストはそのまま残ります。"))}</p>
+       ${duplicatesByAlbum() ? `<p class="muted">${esc(tr("判断の単位がアルバムごとなので、上書きすると、そのアルバムの今回送らない曲は iPod から消します。"))}</p>` : ""}
        <div class="modal-actions">
          <button class="btn" data-x="cancel">${esc(tr("キャンセル"))}</button>
          <span class="spacer"></span>
-         <button class="btn" data-x="skip">${all ? tr("上書きしない") : tr("上書きせずに残りを転送")}</button>
+         <button class="btn" data-x="skip">${all || duplicatesByAlbum() ? tr("上書きしない") : tr("上書きせずに残りを転送")}</button>
          <button class="btn primary" data-x="replace">${esc(tr("上書きする"))}</button>
        </div>`,
       (root, close) => {

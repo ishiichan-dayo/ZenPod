@@ -110,6 +110,10 @@ pub struct TransferSummary {
     pub videos: usize,
     /// 送った写真の数 (added には入れない)
     pub photos: usize,
+    /// 重複をアルバム単位で判断したとき、転送を始めたときに iPod にあったアルバム (スキップした・入れ替えた)
+    pub albums_on_ipod: Vec<String>,
+    /// アルバム単位の上書きで消した、今回送らなかった曲の数
+    pub removed: usize,
 }
 
 #[derive(Serialize, Clone)]
@@ -177,7 +181,7 @@ mod tests {
         assert_eq!(j(&ArtworkProgress::write(1, 4)), r#"{"phase":"write","done":1,"total":4}"#);
         assert_eq!(
             j(&AppEvent::TransferDone(TransferSummary::default())),
-            r#"{"added":0,"duplicates":0,"replaced":0,"errors":[],"cancelled":false,"saveError":null,"videos":0,"photos":0}"#
+            r#"{"added":0,"duplicates":0,"replaced":0,"errors":[],"cancelled":false,"saveError":null,"videos":0,"photos":0,"albumsOnIpod":[],"removed":0}"#
         );
         assert_eq!(
             j(&AppEvent::RockboxDbDone(RockboxDbDone { tracks: 5, error: None })),

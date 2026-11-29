@@ -205,6 +205,73 @@ fn transfer_to_playlist_adds_duplicates() {
     }
 }
 
+/// 重複をアルバム単位で判断する (Issue #30): 1 枚組の版が入っている iPod に 2 枚組の版を送ると、
+/// スキップなら 1 曲も送らず、上書きなら 2 枚組の版だけになる (混ざらない)。iPod OS と Rockbox の両方
+#[test]
+fn duplicates_by_album() {
+    let Some(ff) = find_ffmpeg() else { return };
+    for mode in [ipod_core::library::Mode::Ipod, ipod_core::library::Mode::Rockbox] {
+        let w = World::new();
+        let root = w.empty_ipod();
+        if mode == ipod_core::library::Mode::Rockbox {
+            std::fs::create_dir_all(root.join(".rockbox")).unwrap();
+            std::fs::write(root.join(".rockbox/rockbox-info.txt"), "Target: ipod6g\nVersion: v4.0\n").unwrap();
+        }
+        w.zen.devices.open(&root, Some(mode)).unwrap();
+        let mk = |dir: &str, file: &str, title: &str, track: &str, disc: &str| {
+            let p = w.dir.path().join(dir).join(file);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let ok = std::process::Command::new(&ff)
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "flac"])
+                .args(["-metadata", &format!("title={title}"), "-metadata", "artist=アーティスト", "-metadata", "album=アルバム"])
+                .args(["-metadata", &format!("track={track}"), "-metadata", &format!("disc={disc}")])
+                .arg(&p)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok);
+            p.to_string_lossy().into_owned()
+        };
+        // 1 枚組: 4 曲
+        let one: Vec<String> = ["A", "B", "C", "D"].iter().enumerate().map(|(i, t)| mk("1cd", &format!("{i}.flac"), t, &(i + 1).to_string(), "")).collect();
+        // 2 枚組: 1 枚目は 1 枚組の最初の 3 曲 (同じ曲とみなされる)、2 枚目は別の 2 曲
+        let mut two: Vec<String> = ["A", "B", "C"].iter().enumerate().map(|(i, t)| mk("2cd", &format!("1-{i}.flac"), t, &(i + 1).to_string(), "1")).collect();
+        two.extend(["E", "F"].iter().enumerate().map(|(i, t)| mk("2cd", &format!("2-{i}.flac"), t, &(i + 1).to_string(), "2")));
+        let transfer = |paths: &[String], json: &str| {
+            *w.events.1.lock().unwrap() = None;
+            w.zen.transfer.start(paths, None, &serde_json::from_str(json).unwrap()).unwrap();
+            let started = std::time::Instant::now();
+            while w.events.last_transfer().is_none() {
+                assert!(started.elapsed() < std::time::Duration::from_secs(60), "転送が終わらない");
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            w.events.last_transfer().unwrap()
+        };
+        let titles = || {
+            let mut t: Vec<String> = w.zen.session.snapshot().unwrap().tracks.unwrap().into_iter().map(|t| t.title).collect();
+            t.sort();
+            t
+        };
+        let done = transfer(&one, r#"{"skipDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac"}"#);
+        assert_eq!(done["added"], 4, "{mode:?} {done}");
+        // スキップ (アルバム単位): iPod にあるアルバムなので 1 曲も送らない
+        let done = transfer(&two, r#"{"skipDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac","duplicatesByAlbum":true}"#);
+        assert_eq!((done["added"].as_u64(), done["duplicates"].as_u64()), (Some(0), Some(5)), "{mode:?} {done}");
+        assert_eq!(done["albumsOnIpod"], serde_json::json!(["アルバム — アーティスト"]), "{mode:?} {done}");
+        assert_eq!(titles(), ["A", "B", "C", "D"], "{mode:?}");
+        // 上書き (アルバム単位): 2 枚組の版だけになる (D は消え、E・F が入る)
+        let done = transfer(
+            &two,
+            r#"{"skipDuplicates":true,"replaceDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac","duplicatesByAlbum":true}"#,
+        );
+        assert_eq!((done["replaced"].as_u64(), done["added"].as_u64(), done["removed"].as_u64()), (Some(3), Some(2), Some(1)), "{mode:?} {done}");
+        assert_eq!(titles(), ["A", "B", "C", "E", "F"], "{mode:?}");
+        // 曲ごと (今までどおり) なら、1 枚組を送り直すと D だけ足されて混ざる
+        let done = transfer(&one, r#"{"skipDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac"}"#);
+        assert_eq!((done["added"].as_u64(), done["duplicates"].as_u64()), (Some(1), Some(3)), "{mode:?} {done}");
+    }
+}
+
 /// 変換して転送するときの時間 (Issue #29。先の曲をいくつか同時に変換する)。4 分の FLAC を 8 曲、
 /// AAC 256kbps にして iPod OS と Rockbox に送り、かかった時間を出す。
 /// `cargo test -p zenpod-app --release --test use_cases transfer_speed -- --ignored --nocapture`

@@ -55,6 +55,14 @@ export function dropVideoPlacement(): { kind?: string; show?: string; artist?: s
 /** iPod に同じ曲があるとき: "skip" (スキップ) / "replace" (上書き) / "keep" (両方残す) */
 export type DuplicatePolicy = "skip" | "replace" | "keep";
 
+/** 重複をアルバム単位で判断するか (設定の「判断の単位」。配布リポジトリの Issue #30) */
+export function duplicatesByAlbum(): boolean {
+  return getStored("duplicatesBy") === "album";
+}
+
+/** 最後に始めた転送の重複の扱い (アルバム単位のときの結果の出し方に使う) */
+let lastPolicy: DuplicatePolicy = "skip";
+
 export function duplicatePolicy(): DuplicatePolicy {
   const v = getStored("duplicates");
   if (v === "skip" || v === "replace" || v === "keep") return v;
@@ -101,6 +109,7 @@ export async function startTransfer(
     if (n && n.lossless + n.lossy > 0 && !(await confirmConvert(n))) return false;
   }
   const doneBefore = transfersDone;
+  lastPolicy = policy;
   const total = await call<number>("add_paths", {
     paths,
     playlistId,
@@ -114,6 +123,7 @@ export async function startTransfer(
       losslessTo: getStored("convertLossless"),
       lossyTo: getStored("convertLossy"),
       convertAllTo: convertAllTo ?? undefined,
+      duplicatesByAlbum: duplicatesByAlbum(),
       videoSize: getStored("videoSize") ?? "640",
       photoAlbum: dropPhotoAlbum(),
       videoPlacement: dropVideoPlacement(),
@@ -316,6 +326,7 @@ export async function bindTransferEvents() {
     if (s.videos) parts.push(tr("{n} 本の動画を転送しました", { n: s.videos }));
     if (s.photos) parts.push(tr("{n} 枚の写真を転送しました", { n: s.photos }));
     if (s.replaced) parts.push(tr("{n} 曲を上書き", { n: s.replaced }));
+    if (s.removed) parts.push(tr("{n} 曲を削除", { n: s.removed }));
     if (s.duplicates) parts.push(visual ? tr("{n} 件は重複のためスキップ", { n: s.duplicates }) : tr("{n} 曲は重複のためスキップ", { n: s.duplicates }));
     if (s.cancelled) parts.push(tr("中止しました"));
     if (s.saveError) {
@@ -326,6 +337,17 @@ export async function bindTransferEvents() {
     } else if (s.errors.length) {
       await modal(
         `<h3>${esc(parts.join(" / "))}</h3><p>${esc(tr("{n} 件のエラーがありました。", { n: s.errors.length }))}</p><pre class="errors">${esc(s.errors.join("\n"))}</pre>
+         <div class="modal-actions"><button class="btn primary" data-x="ok">OK</button></div>`,
+        (root, close) => root.querySelector('[data-x="ok"]')!.addEventListener("click", close),
+      );
+    } else if (s.albumsOnIpod?.length) {
+      // アルバム単位: どのアルバムが iPod にあったか (スキップした・入れ替えた) を見せる (黙って混ざらないように)
+      const msg =
+        lastPolicy === "replace"
+          ? tr("次のアルバムは iPod にあったので、選んだ曲に入れ替えました。")
+          : tr("次のアルバムは iPod にあったので、送りませんでした。");
+      await modal(
+        `<h3>${esc(parts.join(" / "))}</h3><p>${esc(msg)}</p><pre class="errors">${esc(s.albumsOnIpod.join("\n"))}</pre>
          <div class="modal-actions"><button class="btn primary" data-x="ok">OK</button></div>`,
         (root, close) => root.querySelector('[data-x="ok"]')!.addEventListener("click", close),
       );

@@ -23,7 +23,7 @@ import { applySnapshot, renderAll, switchLangLive } from "./render";
 import { artSizeHtml, bindArtSize } from "./art-size";
 import { renderLayoutCard } from "./rockbox-layout";
 import { renderRows } from "./rows";
-import { CONVERT_LOSSLESS, CONVERT_LOSSY, convertOptions, duplicatePolicy } from "./transfer";
+import { CONVERT_LOSSLESS, CONVERT_LOSSY, convertOptions, duplicatePolicy, duplicatesByAlbum } from "./transfer";
 import type { DuplicatePolicy } from "./transfer";
 import { checkForUpdate } from "./update";
 
@@ -192,6 +192,13 @@ export async function openSettings() {
           )
             .map(([v, label]) => `<option value="${v}" ${v === duplicatePolicy() ? "selected" : ""}>${label}</option>`)
             .join("")}
+        </select>
+      </div>
+      <div class="set-dup">
+        <label for="set-dup-by">${esc(tr("判断の単位"))}<span class="check-hint">${esc(tr("アルバムごとにすると、iPod にすでにあるアルバムは、スキップならアルバムごと送らず、上書きなら選んだ曲に入れ替えます (今回送らない曲は iPod から消します)。同じアルバムの別の版が混ざりません"))}</span></label>
+        <select id="set-dup-by" data-store="duplicatesBy">
+          <option value="song" ${duplicatesByAlbum() ? "" : "selected"}>${esc(tr("曲ごと"))}</option>
+          <option value="album" ${duplicatesByAlbum() ? "selected" : ""}>${esc(tr("アルバムごと"))}</option>
         </select>
       </div>
       ${check("artwork", tr("ジャケット画像も転送する"), tr("曲に埋め込まれた画像か、同じフォルダの cover.jpg など"))}

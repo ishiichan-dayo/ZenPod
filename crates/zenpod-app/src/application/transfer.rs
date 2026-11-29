@@ -19,6 +19,7 @@ use super::pc_artwork::PcArtwork;
 use super::ports::EventSink;
 use super::session::LibrarySession;
 use super::transfer_ahead::Ahead;
+use super::transfer_albums::Albums;
 use crate::domain::export_name::{export_stem, unique_path};
 use crate::domain::id::{parse_ids, parse_opt_id};
 use crate::error::{AppError, AppResult};
@@ -44,6 +45,9 @@ pub struct TransferOptions {
     /// 「変換して転送」で選んだ形式 (無ければふだんどおり)
     #[serde(default)]
     pub convert_all_to: Option<String>,
+    /// 重複をアルバム単位で判断する (`transfer_albums`。スキップ・上書きのときだけ)
+    #[serde(default)]
+    pub duplicates_by_album: bool,
     /// iPod OS で動画を変換するときの大きさ ("640" / "320")
     #[serde(default)]
     pub video_size: Option<String>,
@@ -147,6 +151,7 @@ impl Transfer {
         self.cancel.store(false, Ordering::SeqCst);
         let (session, pc_artwork, events, cancel) =
             (self.session.clone(), self.pc_artwork.clone(), self.events.clone(), self.cancel.clone());
+        let by_album = options.duplicates_by_album;
 
         std::thread::spawn(move || {
             let mut summary = TransferSummary::default();
@@ -154,6 +159,10 @@ impl Transfer {
             // 先の曲をいくつか同時に変換しておく (iPod への書き込みは 1 曲ずつ順に)
             let audio = files.iter().map(|f| if let Item::Audio(p) = f { Some(p.clone()) } else { None }).collect();
             let ahead = Ahead::start(audio, session.clone(), ffmpeg.clone(), opts, cancel.clone());
+            // 重複をアルバム単位で判断するなら、転送を始めたときの iPod のアルバムを覚える
+            let mut albums = (by_album && (opts.skip_duplicates || opts.replace_duplicates))
+                .then(|| session.try_read(|lib| Albums::new(&lib.tracks(), opts.replace_duplicates)))
+                .flatten();
             for (i, item) in files.iter().enumerate() {
                 if cancel.load(Ordering::SeqCst) {
                     summary.cancelled = true;
@@ -178,14 +187,29 @@ impl Transfer {
                         emit("working", None, pc_artwork.thumbs_of(f).map(|(_, t)| t.small.clone()), None);
                         // 変換しておいたものがあれば使う (無ければ今までどおり書き込むときに変換する)
                         let pre = ahead.take(i);
-                        let res = session
-                            .try_write(|lib| lib.add_file_preconverted(f, ffmpeg.as_deref(), &opts, pre.as_ref()))
-                            .unwrap_or(Err(ipod_core::Error::Disconnected));
+                        // アルバム単位のスキップ: iPod にあるアルバムの曲は送らない (プレイリストには iPod にある方を足す)
+                        let skipped = albums.as_mut().and_then(|a| a.skip(f));
+                        let res = match skipped {
+                            Some(ids) => {
+                                added_ids.extend(ids);
+                                Ok(AddOutcome::Duplicate { title: String::new(), id: String::new() })
+                            }
+                            None => session
+                                .try_write(|lib| lib.add_file_preconverted(f, ffmpeg.as_deref(), &opts, pre.as_ref()))
+                                .unwrap_or(Err(ipod_core::Error::Disconnected)),
+                        };
+                        if let (Some(a), Ok(AddOutcome::Added { track, .. } | AddOutcome::Replaced { track, .. })) = (albums.as_mut(), &res) {
+                            a.wrote(track.id.parse::<u64>().unwrap_or(0));
+                        }
                         res.map(|out| match out {
                             AddOutcome::Added { track, .. } => {
                                 summary.added += 1;
                                 added_ids.push(track.id.parse::<u64>().unwrap_or(0));
                                 "added"
+                            }
+                            AddOutcome::Duplicate { id, .. } if id.is_empty() => {
+                                summary.duplicates += 1;
+                                "duplicate"
                             }
                             AddOutcome::Duplicate { id, .. } => {
                                 summary.duplicates += 1;
@@ -276,7 +300,16 @@ impl Transfer {
             }
             // 変換の係を止め、使わなかった一時ファイルを消す
             drop(ahead);
+            let leftovers = albums.as_ref().map(Albums::leftovers).unwrap_or_default();
+            summary.albums_on_ipod = albums.as_ref().map(Albums::labels).unwrap_or_default();
             let rbdb = session.try_write(|lib| {
+                // アルバム単位の上書き: iPod にあったアルバムの、今回書かなかった曲を消す (選んだ版に入れ替える)
+                if !leftovers.is_empty() && !summary.cancelled {
+                    match lib.remove_tracks(&leftovers) {
+                        Ok(n) => summary.removed = n,
+                        Err(e) => summary.errors.push(e.to_string()),
+                    }
+                }
                 if let Some(pl) = playlist {
                     if let Err(e) = lib.add_to_playlist(pl, &added_ids) {
                         summary.errors.push(e.to_string());

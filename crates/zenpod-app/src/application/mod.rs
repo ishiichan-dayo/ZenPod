@@ -22,6 +22,7 @@ pub mod snapshot;
 pub mod tags;
 pub mod transfer;
 mod transfer_ahead;
+mod transfer_albums;
 pub mod video_play;
 pub mod visual;
 

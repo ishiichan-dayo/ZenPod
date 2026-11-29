@@ -1261,5 +1261,13 @@
   "しない": "Don't Convert",
   "転送するとき、いつも変換する": "Always Convert When Transferring",
   "「いつも変換する」で形式を選ぶと、ドラッグ&ドロップなどふだんの転送でも「変換して転送」と同じように変換します (Rockbox でも)。可逆圧縮の曲はすべて、MP3・AAC などの曲は選んだビットレートより高いものだけ変換します。": "If you choose a format for “Always Convert When Transferring”, songs are converted the same way as with “Convert and Transfer” in every transfer, including drag and drop (also on Rockbox). Lossless songs are always converted, and MP3, AAC, and other songs only if their bit rate is higher than the one you chose.",
-  "通信エラー: 転送が多すぎます": "Network error: too many redirects"
+  "通信エラー: 転送が多すぎます": "Network error: too many redirects",
+  "{n} 曲を削除": "Deleted {n} song|Deleted {n} songs",
+  "次のアルバムは iPod にあったので、選んだ曲に入れ替えました。": "These albums were already on your iPod, so they were replaced with the songs you chose.",
+  "次のアルバムは iPod にあったので、送りませんでした。": "These albums were already on your iPod, so they weren't transferred.",
+  "判断の単位": "Compare By",
+  "アルバムごとにすると、iPod にすでにあるアルバムは、スキップならアルバムごと送らず、上書きなら選んだ曲に入れ替えます (今回送らない曲は iPod から消します)。同じアルバムの別の版が混ざりません": "With “Album”, albums already on your iPod are skipped as a whole (Skip) or replaced with the songs you chose (Replace; songs you don't send this time are deleted from the iPod). Different releases of the same album don't get mixed",
+  "曲ごと": "Song",
+  "アルバムごと": "Album",
+  "判断の単位がアルバムごとなので、上書きすると、そのアルバムの今回送らない曲は iPod から消します。": "Because Compare By is set to Album, replacing also deletes the album's songs you don't send this time from the iPod."
 }

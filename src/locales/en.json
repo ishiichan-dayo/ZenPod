@@ -1263,11 +1263,18 @@
   "「いつも変換する」で形式を選ぶと、ドラッグ&ドロップなどふだんの転送でも「変換して転送」と同じように変換します (Rockbox でも)。可逆圧縮の曲はすべて、MP3・AAC などの曲は選んだビットレートより高いものだけ変換します。": "If you choose a format for “Always Convert When Transferring”, songs are converted the same way as with “Convert and Transfer” in every transfer, including drag and drop (also on Rockbox). Lossless songs are always converted, and MP3, AAC, and other songs only if their bit rate is higher than the one you chose.",
   "通信エラー: 転送が多すぎます": "Network error: too many redirects",
   "{n} 曲を削除": "Deleted {n} song|Deleted {n} songs",
-  "次のアルバムは iPod にあったので、選んだ曲に入れ替えました。": "These albums were already on your iPod, so they were replaced with the songs you chose.",
   "次のアルバムは iPod にあったので、送りませんでした。": "These albums were already on your iPod, so they weren't transferred.",
   "判断の単位": "Compare By",
-  "アルバムごとにすると、iPod にすでにあるアルバムは、スキップならアルバムごと送らず、上書きなら選んだ曲に入れ替えます (今回送らない曲は iPod から消します)。同じアルバムの別の版が混ざりません": "With “Album”, albums already on your iPod are skipped as a whole (Skip) or replaced with the songs you chose (Replace; songs you don't send this time are deleted from the iPod). Different releases of the same album don't get mixed",
   "曲ごと": "Song",
   "アルバムごと": "Album",
-  "判断の単位がアルバムごとなので、上書きすると、そのアルバムの今回送らない曲は iPod から消します。": "Because Compare By is set to Album, replacing also deletes the album's songs you don't send this time from the iPod."
+  "次のアルバムは、同じ転送の中に別の版 (別のフォルダ) があったので、先に出てきた版だけを送りました。": "These albums had more than one release (in different folders) in this transfer, so only the first one was transferred.",
+  "次のアルバムは iPod にあったので、選んだ曲で上書きしました。": "These albums were already on your iPod, so they were replaced with the songs you chose.",
+  "今回送らなかった曲を iPod から消しますか？": "Delete the songs you didn't send this time from your iPod?",
+  "次のアルバムを選んだ曲で上書きしました。アルバムを選んだ版だけにするには、iPod にある、今回送らなかった {n} 曲を消します。": "These albums were replaced with the songs you chose. To leave only the release you chose, {n} song that you didn't send this time will be deleted from your iPod.|These albums were replaced with the songs you chose. To leave only the release you chose, {n} songs that you didn't send this time will be deleted from your iPod.",
+  "消した曲の再生回数・評価は戻せません。": "Play counts and ratings of deleted songs can't be restored.",
+  "消さない": "Don't Delete",
+  "消す": "Delete",
+  "アルバムごとにすると、iPod にすでにあるアルバムは、スキップならアルバムごと送らず、上書きなら選んだ曲で上書きし、今回送らなかった曲を消すか確かめます。一緒に送る曲に同じアルバムの別の版 (別のフォルダ) があれば、先の版だけを送ります。同じアルバムの別の版が混ざりません。ポッドキャストとオーディオブックは曲ごとに判断します": "With “Album”, albums already on your iPod are skipped as a whole (Skip), or replaced with the songs you chose, after which ZenPod asks whether to delete the songs you didn't send (Replace). If the songs you transfer include more than one release of an album (in different folders), only the first one is transferred. Different releases of the same album don't get mixed. Podcasts and audiobooks are compared by song",
+  "判断の単位がアルバムごとなので、上書きしたあとに、そのアルバムの今回送らなかった曲を消すか確かめます。": "Because Compare By is set to Album, ZenPod asks afterwards whether to delete the album's songs you didn't send this time.",
+  "次のアルバムは iPod にあったので、選んだ曲で上書きしていました。中止したので途中までで、今回送らなかった曲は消していません。": "These albums were already on your iPod and were being replaced with the songs you chose. The transfer was stopped partway, so songs you didn't send weren't deleted."
 }

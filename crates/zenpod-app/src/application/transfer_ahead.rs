@@ -6,7 +6,7 @@
 //! 変換の係は iPod のデータ (重複の判定) を読むときだけ lock を取り、変換は lock の外で行う。
 //! 先に進みすぎないよう、書き込み中の曲から `LOOKAHEAD` 曲先までしか変換しない (一時ファイルが溜まらないように)。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -40,6 +40,8 @@ struct State {
     lookahead: usize,
     /// 終わった番号 → 変換したもの (変換しない曲・失敗した曲は None。書き込むときに今までどおり変換する)
     done: HashMap<usize, Option<Preconverted>>,
+    /// 使わないことになった番号 (アルバム単位でスキップした曲。終わった変換はすぐ捨てる)
+    discarded: HashSet<usize>,
     /// まだ動いている変換の係の数
     workers: usize,
     stopped: bool,
@@ -72,7 +74,9 @@ impl Ahead {
                 while let Some(i) = shared.claim(audio.len(), &cancel) {
                     let pre = audio[i].as_ref().and_then(|src| {
                         let plan = session.try_write(|lib| lib.conversion_plan(src, &opts)).and_then(Result::ok).flatten()?;
-                        plan.run(src, ffmpeg.as_deref())
+                        // 取り消し・転送の終わり (Drop) で ffmpeg を止める
+                        let abort = || cancel.load(Ordering::SeqCst) || shared.state.lock().map(|s| s.stopped).unwrap_or(true);
+                        plan.run(src, ffmpeg.as_deref(), &abort)
                             .map_err(|e| log::warn!("preconvert {}: {e}", src.display()))
                             .ok()
                     });
@@ -106,6 +110,17 @@ impl Ahead {
     }
 }
 
+impl Ahead {
+    /// `i` 番目は使わない (アルバム単位でスキップした曲)。変換を待たずに次へ進む
+    pub(super) fn discard(&self, i: usize) {
+        let mut st = self.shared.state.lock().unwrap();
+        st.current = i;
+        st.done.remove(&i);
+        st.discarded.insert(i);
+        self.shared.changed.notify_all();
+    }
+}
+
 impl Drop for Ahead {
     /// 転送が終わったら (取り消し・iPod が外れたときも) 係を止め、変換済みの一時ファイルを消す
     fn drop(&mut self) {
@@ -134,8 +149,8 @@ impl Shared {
 
     fn finish(&self, i: usize, pre: Option<Preconverted>) {
         let mut st = self.state.lock().unwrap();
-        // 止めたあとに終わった変換は捨てる (Drop で一時ファイルを消す)
-        if !st.stopped {
+        // 止めたあと・使わないことになった変換は捨てる (Drop で一時ファイルを消す)
+        if !st.stopped && !st.discarded.contains(&i) {
             st.done.insert(i, pre);
         }
         self.changed.notify_all();

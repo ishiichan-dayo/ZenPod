@@ -6,7 +6,7 @@
 //! 中身は `ipodaudio://` と同じ (`audio_protocol::serve`)。127.0.0.1 だけで待ち、推測できない合言葉が
 //! パスの先頭に無い要求は断るので、ほかのアプリやブラウザのページからは読めない。
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -59,7 +59,6 @@ pub fn media_base_url() -> Option<String> {
 
 /// 推測できない合言葉 (128 ビット、16 進)
 fn random_token() -> Option<String> {
-    use std::io::Read;
     let mut b = [0u8; 16];
     std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).ok()?;
     Some(b.iter().map(|x| format!("{x:02x}")).collect())
@@ -70,7 +69,8 @@ fn handle(app: &AppHandle, stream: TcpStream, token: &str) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let Ok(read_half) = stream.try_clone() else { return };
-    let Some(head) = read_head(BufReader::new(read_half)) else { return };
+    // 頭の大きさの上限を超えて読まない (改行の無い大量のデータでメモリを使い切らないように)
+    let Some(head) = read_head(BufReader::new(read_half).take(MAX_HEAD as u64)) else { return };
     let head_only = head.lines().next().is_some_and(|l| l.starts_with("HEAD "));
     let Some(req) = to_request(&head, token) else {
         let _ = write_response(stream, Response::builder().status(404).body(Vec::new()).unwrap(), head_only);
@@ -224,5 +224,8 @@ mod tests {
         let raw = b"GET / HTTP/1.1\r\nRange: bytes=0-\r\n\r\nbody";
         assert_eq!(read_head(&raw[..]).unwrap(), "GET / HTTP/1.1\r\nRange: bytes=0-\r\n");
         assert!(read_head(&b"GET / HTTP/1.1\r\n"[..]).is_none());
+        // 上限で切られた (改行の無い大量のデータ) ものは読み終わらない
+        let long = vec![b'a'; MAX_HEAD * 2];
+        assert!(read_head(std::io::Read::take(&long[..], MAX_HEAD as u64)).is_none());
     }
 }

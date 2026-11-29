@@ -13,13 +13,13 @@ use ipod_core::media::video::Progress;
 use ipod_core::{media, t};
 use serde::{Deserialize, Serialize};
 
-use super::events::{AppEvent, TransferProgress, TransferSummary};
+use super::events::{AlbumRemoval, AlbumRemovalItem, AppEvent, TransferProgress, TransferSummary};
 use super::ffmpeg::Ffmpeg;
 use super::pc_artwork::PcArtwork;
 use super::ports::EventSink;
 use super::session::LibrarySession;
 use super::transfer_ahead::Ahead;
-use super::transfer_albums::Albums;
+use super::transfer_albums::{Albums, Decision, Leftover};
 use crate::domain::export_name::{export_stem, unique_path};
 use crate::domain::id::{parse_ids, parse_opt_id};
 use crate::error::{AppError, AppResult};
@@ -115,11 +115,22 @@ pub struct Transfer {
     pc_artwork: Arc<PcArtwork>,
     events: Arc<dyn EventSink>,
     cancel: Arc<AtomicBool>,
+    removal: Arc<RemovalAnswer>,
 }
+
+/// アルバム単位の上書きで、今回書かなかった曲を消すかの返事 (画面の確認から)
+#[derive(Default)]
+struct RemovalAnswer {
+    slot: std::sync::Mutex<Option<bool>>,
+    changed: std::sync::Condvar,
+}
+
+/// 確認を待つ時間の上限。答えが無ければ消さない
+const REMOVAL_WAIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 impl Transfer {
     pub fn new(session: Arc<LibrarySession>, ffmpeg: Arc<Ffmpeg>, pc_artwork: Arc<PcArtwork>, events: Arc<dyn EventSink>) -> Self {
-        Transfer { session, ffmpeg, pc_artwork, events, cancel: Arc::default() }
+        Transfer { session, ffmpeg, pc_artwork, events, cancel: Arc::default(), removal: Arc::default() }
     }
 
     /// 転送する前に、iPod OS モードで変換が要る曲を数える (変換先を選んでもらうため)。フォルダは中の曲を数える
@@ -149,8 +160,8 @@ impl Transfer {
         let total = files.len();
         let ffmpeg = self.ffmpeg.path();
         self.cancel.store(false, Ordering::SeqCst);
-        let (session, pc_artwork, events, cancel) =
-            (self.session.clone(), self.pc_artwork.clone(), self.events.clone(), self.cancel.clone());
+        let (session, pc_artwork, events, cancel, removal) =
+            (self.session.clone(), self.pc_artwork.clone(), self.events.clone(), self.cancel.clone(), self.removal.clone());
         let by_album = options.duplicates_by_album;
 
         std::thread::spawn(move || {
@@ -163,9 +174,12 @@ impl Transfer {
             let mut albums = (by_album && (opts.skip_duplicates || opts.replace_duplicates))
                 .then(|| session.try_read(|lib| Albums::new(&lib.tracks(), opts.replace_duplicates)))
                 .flatten();
+            // 途中で止めた (取り消し・切断・容量不足) か。止めた転送ではアルバムの曲を消さない
+            let mut stopped = false;
             for (i, item) in files.iter().enumerate() {
                 if cancel.load(Ordering::SeqCst) {
                     summary.cancelled = true;
+                    stopped = true;
                     break;
                 }
                 let f = item.path();
@@ -185,21 +199,38 @@ impl Transfer {
                 let res: ipod_core::Result<&'static str> = match item {
                     Item::Audio(_) => {
                         emit("working", None, pc_artwork.thumbs_of(f).map(|(_, t)| t.small.clone()), None);
-                        // 変換しておいたものがあれば使う (無ければ今までどおり書き込むときに変換する)
-                        let pre = ahead.take(i);
-                        // アルバム単位のスキップ: iPod にあるアルバムの曲は送らない (プレイリストには iPod にある方を足す)
-                        let skipped = albums.as_mut().and_then(|a| a.skip(f));
-                        let res = match skipped {
-                            Some(ids) => {
-                                added_ids.extend(ids);
-                                Ok(AddOutcome::Duplicate { title: String::new(), id: String::new() })
-                            }
-                            None => session
-                                .try_write(|lib| lib.add_file_preconverted(f, ffmpeg.as_deref(), &opts, pre.as_ref()))
-                                .unwrap_or(Err(ipod_core::Error::Disconnected)),
+                        // アルバム単位: iPod にあるアルバム (スキップ)・同じ転送の中の別の版の曲は送らない
+                        let decision = albums.as_mut().map(|a| a.decide(f));
+                        let album = match &decision {
+                            Some(Decision::Send(key)) => key.clone(),
+                            _ => None,
                         };
-                        if let (Some(a), Ok(AddOutcome::Added { track, .. } | AddOutcome::Replaced { track, .. })) = (albums.as_mut(), &res) {
-                            a.wrote(track.id.parse::<u64>().unwrap_or(0));
+                        let other_release = matches!(decision, Some(Decision::Skip { other_release: true }));
+                        let res = if let Some(Decision::Skip { .. }) = decision {
+                            // 変換は待たない。プレイリストへの転送なら、曲ごとに一致した iPod の曲だけを足す
+                            ahead.discard(i);
+                            let dup = playlist.and_then(|_| session.try_write(|lib| lib.duplicate_id(f)).flatten());
+                            Ok(AddOutcome::Duplicate { title: String::new(), id: dup.map(|d| d.to_string()).unwrap_or_default() })
+                        } else {
+                            // 変換しておいたものがあれば使う (無ければ今までどおり書き込むときに変換する)
+                            let pre = ahead.take(i);
+                            session
+                                .try_write(|lib| lib.add_file_preconverted(f, ffmpeg.as_deref(), &opts, pre.as_ref()))
+                                .unwrap_or(Err(ipod_core::Error::Disconnected))
+                        };
+                        if let Some(a) = albums.as_mut() {
+                            match &res {
+                                Ok(AddOutcome::Added { track, .. } | AddOutcome::Replaced { track, .. }) => {
+                                    a.wrote(track.id.parse::<u64>().unwrap_or(0))
+                                }
+                                // 送れなかった曲のアルバムは、古い曲を消さない
+                                Err(_) => {
+                                    if let Some(k) = &album {
+                                        a.failed(k);
+                                    }
+                                }
+                                _ => {}
+                            }
                         }
                         res.map(|out| match out {
                             AddOutcome::Added { track, .. } => {
@@ -224,6 +255,8 @@ impl Transfer {
                                 "replaced"
                             }
                         })
+                        // 別の版として送らなかった曲は iPod に入っていないので、画面では「転送済み」にしない
+                        .map(|status| if other_release { "skipped" } else { status })
                     }
                     Item::Video(_) => {
                         ahead.take(i);
@@ -286,6 +319,7 @@ impl Transfer {
                     Ok(status) => emit(status, None, None, None),
                     Err(ipod_core::Error::Cancelled) => {
                         summary.cancelled = true;
+                        stopped = true;
                         emit("error", Some(ipod_core::Error::Cancelled.to_string()), None, None);
                         break;
                     }
@@ -293,6 +327,7 @@ impl Transfer {
                         summary.errors.push(format!("{name}: {e}"));
                         emit("error", Some(e.to_string()), None, None);
                         if matches!(e, ipod_core::Error::Disconnected | ipod_core::Error::NoSpace) {
+                            stopped = true;
                             break;
                         }
                     }
@@ -300,12 +335,23 @@ impl Transfer {
             }
             // 変換の係を止め、使わなかった一時ファイルを消す
             drop(ahead);
-            let leftovers = albums.as_ref().map(Albums::leftovers).unwrap_or_default();
             summary.albums_on_ipod = albums.as_ref().map(Albums::labels).unwrap_or_default();
+            summary.albums_other_release = albums.as_ref().map(Albums::other_releases).unwrap_or_default();
+            // アルバム単位の上書き: iPod にあったアルバムの、今回書かなかった曲を、画面で確かめてから消す (選んだ版に入れ替える)。
+            // 最後の曲の途中で取り消した場合も消さないように、取り消しをもう一度見る
+            if cancel.load(Ordering::SeqCst) {
+                summary.cancelled = true;
+                stopped = true;
+            }
+            let leftovers = if stopped { Vec::new() } else { albums.as_ref().map(Albums::leftovers).unwrap_or_default() };
+            let remove: Vec<u64> = if !leftovers.is_empty() && ask_removal(&events, &removal, &cancel, &leftovers) {
+                leftovers.iter().flat_map(|l| l.ids.iter().copied()).collect()
+            } else {
+                Vec::new()
+            };
             let rbdb = session.try_write(|lib| {
-                // アルバム単位の上書き: iPod にあったアルバムの、今回書かなかった曲を消す (選んだ版に入れ替える)
-                if !leftovers.is_empty() && !summary.cancelled {
-                    match lib.remove_tracks(&leftovers) {
+                if !remove.is_empty() {
+                    match lib.remove_tracks(&remove) {
                         Ok(n) => summary.removed = n,
                         Err(e) => summary.errors.push(e.to_string()),
                     }
@@ -332,6 +378,13 @@ impl Transfer {
 
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::SeqCst);
+        self.removal.changed.notify_all();
+    }
+
+    /// アルバム単位の上書きで、今回書かなかった曲を消すかの返事 (画面の確認から)
+    pub fn answer_album_removal(&self, remove: bool) {
+        *self.removal.slot.lock().unwrap() = Some(remove);
+        self.removal.changed.notify_all();
     }
 
     /// iPod の曲を PC のフォルダにコピーする。名前は「アーティスト - 曲名」。コピーした数を返す
@@ -354,6 +407,25 @@ impl Transfer {
             }
             Ok(n)
         })
+    }
+}
+
+/// 消す曲を画面に見せて、消してよいか聞く (返事を待つ)。取り消し・答えが無いまま時間切れなら消さない
+fn ask_removal(events: &Arc<dyn EventSink>, answer: &RemovalAnswer, cancel: &AtomicBool, leftovers: &[Leftover]) -> bool {
+    *answer.slot.lock().unwrap() = None;
+    events.emit(AppEvent::AlbumRemoval(AlbumRemoval {
+        albums: leftovers.iter().map(|l| AlbumRemovalItem { name: l.name.clone(), count: l.ids.len() }).collect(),
+    }));
+    let started = std::time::Instant::now();
+    let mut slot = answer.slot.lock().unwrap();
+    loop {
+        if let Some(remove) = *slot {
+            return remove;
+        }
+        if cancel.load(Ordering::SeqCst) || started.elapsed() >= REMOVAL_WAIT {
+            return false;
+        }
+        slot = answer.changed.wait_timeout(slot, std::time::Duration::from_millis(500)).unwrap().0;
     }
 }
 

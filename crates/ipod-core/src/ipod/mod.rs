@@ -448,6 +448,12 @@ impl Ipod {
         shuffle_target(self.info.shuffle, fmt, target, opts)
     }
 
+    /// iPod にある同じ曲の ID (重複の判定は転送と同じ)。アルバム単位でスキップした曲をプレイリストに足すときに使う
+    pub fn duplicate_id(&mut self, src: &Path) -> Option<u64> {
+        let info = media::read_info(src).ok()?;
+        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..Default::default() }).map(|(id, _)| id)
+    }
+
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
     pub fn conversion_plan(&mut self, src: &Path, opts: &AddOptions) -> Result<Option<preconvert::ConversionPlan>> {
         let fmt = media::classify(src)?;
@@ -491,7 +497,7 @@ impl Ipod {
         } else if let Some(target) = target {
             let out = preconvert::temp_path(target.ext())?;
             // 変換や読み取りに失敗しても一時ファイルを残さない
-            let props = convert_for_transfer(src, &out, target, info.sample_rate, true, ffmpeg).and_then(|_| media::read_info(&out));
+            let props = convert_for_transfer(src, &out, target, info.sample_rate, true, ffmpeg, &|| false).and_then(|_| media::read_info(&out));
             let props = match props {
                 Ok(p) => p,
                 Err(e) => {
@@ -768,16 +774,19 @@ impl Ipod {
         let mut removed = 0;
         let root = self.root().to_path_buf();
         let ids: HashSet<u64> = ids.iter().copied().collect();
+        let mut pending = Vec::new();
         self.db.tracks.retain(|t| {
             if !ids.contains(&t.dbid()) {
                 return true;
             }
+            // ファイルは DB の保存が成功してから消す (保存に失敗したときに、DB が消えたファイルを指したまま残らないように)
             if let Some(f) = t.ipod_path().and_then(|p| ipod_to_fs(&root, p)) {
-                let _ = fs::remove_file(f);
+                pending.push(f);
             }
             removed += 1;
             false
         });
+        self.pending_cleanup.extend(pending);
         for pl in &mut self.db.playlists {
             pl.items.retain(|d| !ids.contains(d));
         }
@@ -1923,6 +1932,7 @@ pub(crate) fn convert_for_transfer(
     sample_rate: u32,
     afconvert: bool,
     ffmpeg: Option<&Path>,
+    abort: &(dyn Fn() -> bool + Sync),
 ) -> Result<()> {
     let af = (afconvert && convert::afconvert_supports(src, target)).then(convert::find_afconvert).flatten();
     match (af, ffmpeg) {
@@ -1939,7 +1949,7 @@ pub(crate) fn convert_for_transfer(
                 None => Err(e),
             },
         },
-        (None, Some(ff)) => convert::convert(ff, src, out, target, sample_rate),
+        (None, Some(ff)) => convert::convert_abortable(ff, src, out, target, sample_rate, abort),
         (None, None) => Err(Error::Unsupported(t!(
             "{ext} の変換には ffmpeg が必要です (設定 → 変換 から自動で入れられます)",
             ext = src.extension().and_then(|e| e.to_str()).unwrap_or("?")

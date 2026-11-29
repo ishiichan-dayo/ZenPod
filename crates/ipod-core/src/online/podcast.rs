@@ -695,7 +695,7 @@ fn get(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)], cancel: Option<
         return Err(wait_error(until - now));
     }
     for attempt in 0..2 {
-        let resp = call_following(agent, url, headers)?;
+        let (resp, final_url) = call_following(agent, url, headers)?;
         let status = resp.status().as_u16();
         let retry_after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(str::to_string);
         if status == 429 || (status == 503 && retry_after.is_some()) {
@@ -717,8 +717,9 @@ fn get(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)], cancel: Option<
                 continue;
             }
             // 2 回目も断られたら、短い待ちでも DEFAULT までは延ばさず、言われた時間 (最低 1 分) だけ控える
+            // 控えるのは、断ってきた (転送の先の) ホスト
             let wait = wait.max(60);
-            backoff().lock().unwrap().insert(host, now + wait);
+            backoff().lock().unwrap().insert(host_of(&final_url), now + wait);
             return Err(wait_error(wait));
         }
         if status >= 400 {
@@ -733,9 +734,9 @@ fn get(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)], cancel: Option<
 /// 転送 (301 / 302 / 303 / 307 / 308) をたどる回数の上限 (ポッドキャストの回は計測の転送が 8 段ほど重なることがある)
 const MAX_REDIRECTS: usize = 15;
 
-/// GET して、転送をたどった先の応答を返す。転送の応答の本文は読まない (空の chunked などで止まらないように)。
+/// GET して、転送をたどった先の応答と、その URL を返す。転送の応答の本文は読まない (空の chunked などで止まらないように)。
 /// 失敗したら、どこで失敗したかを zenpod.log に残す
-fn call_following(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)]) -> Result<ureq::http::Response<ureq::Body>> {
+fn call_following(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)]) -> Result<(ureq::http::Response<ureq::Body>, String)> {
     let mut url = url.to_string();
     for hop in 0..=MAX_REDIRECTS {
         let mut req = agent.get(&url);
@@ -746,23 +747,29 @@ fn call_following(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)]) -> R
             log::warn!("podcast get failed at hop {hop}: {}: {e}", host_of(&url));
             net_err(e)
         })?;
-        let location = resp.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_string);
-        match (resp.status().as_u16(), location) {
-            (301 | 302 | 303 | 307 | 308, Some(loc)) if hop < MAX_REDIRECTS => url = resolve_location(&url, &loc),
-            (301 | 302 | 303 | 307 | 308, Some(_)) => {
-                log::warn!("podcast get: too many redirects: {}", host_of(&url));
-                return Err(Error::Other(t!("通信エラー: 転送が多すぎます")));
-            }
-            _ => return Ok(resp),
+        let status = resp.status().as_u16();
+        if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+            return Ok((resp, url));
         }
+        let Some(loc) = resp.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_string) else {
+            // 転送先の無い転送は、本文を曲やフィードとして扱わずにエラーにする
+            log::warn!("podcast get: redirect without location at hop {hop}: {}", host_of(&url));
+            return Err(Error::Other(t!("通信エラー: HTTP {code}", code = status)));
+        };
+        if hop == MAX_REDIRECTS {
+            log::warn!("podcast get: too many redirects: {}", host_of(&url));
+            return Err(Error::Other(t!("通信エラー: 転送が多すぎます")));
+        }
+        url = resolve_location(&url, &loc);
     }
     // tr: 訳さない (起きない前提の panic の文言)
     unreachable!("上限の回で必ず返す")
 }
 
-/// 転送先 (Location) を、今の URL をもとに絶対の URL にする
+/// 転送先 (Location) を、今の URL をもとに絶対の URL にする (RFC 3986 の参照の解決。`.` と `..` も取り除く)
 fn resolve_location(base: &str, loc: &str) -> String {
     let loc = loc.trim();
+    let loc = loc.split('#').next().unwrap_or("");
     let lower = loc.to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") {
         return loc.to_string();
@@ -772,12 +779,52 @@ fn resolve_location(base: &str, loc: &str) -> String {
         return format!("{scheme}://{l}");
     }
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if loc.starts_with('/') {
-        return format!("{scheme}://{host}{loc}");
+    let base_path = rest[host.len()..].split(['?', '#']).next().unwrap_or("");
+    let base_path = if base_path.is_empty() { "/" } else { base_path };
+    // 「?x=1」だけなら、今のパスのまま問い合わせを替える
+    if let Some(q) = loc.strip_prefix('?') {
+        return format!("{scheme}://{host}{base_path}?{q}");
     }
-    let path = rest[host.len()..].split(['?', '#']).next().unwrap_or("");
-    let dir = path.rfind('/').map_or("/", |i| &path[..=i]);
-    format!("{scheme}://{host}{dir}{loc}")
+    let (path, query) = match loc.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (loc, None),
+    };
+    let joined = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        let dir = base_path.rfind('/').map_or("/", |i| &base_path[..=i]);
+        format!("{dir}{path}")
+    };
+    // . と .. を取り除く
+    let mut out: Vec<&str> = Vec::new();
+    let segments: Vec<&str> = joined.split('/').collect();
+    for (i, seg) in segments.iter().enumerate() {
+        let last = i == segments.len() - 1;
+        match *seg {
+            "." => {
+                if last {
+                    out.push("");
+                }
+            }
+            ".." => {
+                if out.len() > 1 {
+                    out.pop();
+                }
+                if last {
+                    out.push("");
+                }
+            }
+            s => out.push(s),
+        }
+    }
+    let mut path = out.join("/");
+    if !path.starts_with('/') {
+        path.insert(0, '/');
+    }
+    match query {
+        Some(q) => format!("{scheme}://{host}{path}?{q}"),
+        None => format!("{scheme}://{host}{path}"),
+    }
 }
 
 /// フィードを取ってきた結果
@@ -1068,6 +1115,18 @@ mod tests {
         assert_eq!(r("https://a.com/x/y.mp3?q=/1", "/p/q.mp3"), "https://a.com/p/q.mp3");
         assert_eq!(r("https://a.com/x/y.mp3?q=/1", "z.mp3"), "https://a.com/x/z.mp3");
         assert_eq!(r("https://a.com", "z.mp3"), "https://a.com/z.mp3");
+        assert_eq!(r("https://a.com/x/y.mp3?q=1", "?x=2"), "https://a.com/x/y.mp3?x=2");
+        assert_eq!(r("https://a.com/x/y/z.mp3", "../w.mp3"), "https://a.com/x/w.mp3");
+        assert_eq!(r("https://a.com/x/y/z.mp3", "./w.mp3?k=v"), "https://a.com/x/y/w.mp3?k=v");
+        assert_eq!(r("https://a.com/x.mp3", "../../w.mp3"), "https://a.com/w.mp3");
+        assert_eq!(r("https://a.com/x.mp3", "/p/./q/../r.mp3#t"), "https://a.com/p/r.mp3");
+    }
+
+    /// 転送先の無い転送はエラーにする (本文を曲として扱わない)
+    #[test]
+    fn redirect_without_location_is_an_error() {
+        let base = serve(vec![("/a", "HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n".into())]);
+        assert!(super::get(super::download_agent(), &format!("{base}/a"), &[], None).is_err());
     }
 
     /// 転送 (302) の応答の本文が空の chunked (`0\r\n\r\n`) でも、転送先を読める (配布リポジトリの Issue #31。

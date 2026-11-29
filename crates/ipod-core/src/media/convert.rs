@@ -61,6 +61,18 @@ fn windows_package_locations() -> Vec<PathBuf> {
 
 /// `src` を iPod で再生できる形式 (`target`) に変換して `dst` に書く
 pub fn convert(ffmpeg: &Path, src: &Path, dst: &Path, target: ConvertTarget, src_rate: u32) -> Result<()> {
+    convert_abortable(ffmpeg, src, dst, target, src_rate, &|| false)
+}
+
+/// `convert` と同じ。`abort` が true を返したら ffmpeg を止めて `Error::Cancelled` を返す (転送の前の変換を取り消したとき)
+pub fn convert_abortable(
+    ffmpeg: &Path,
+    src: &Path,
+    dst: &Path,
+    target: ConvertTarget,
+    src_rate: u32,
+    abort: &(dyn Fn() -> bool + Sync),
+) -> Result<()> {
     let mut cmd = crate::host::command(ffmpeg);
     cmd.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"])
         .arg(src)
@@ -69,7 +81,7 @@ pub fn convert(ffmpeg: &Path, src: &Path, dst: &Path, target: ConvertTarget, src
     if target.ext() == "m4a" {
         cmd.args(FASTSTART);
     }
-    run(cmd.arg(dst), "ffmpeg")?;
+    run_abortable(cmd.arg(dst), "ffmpeg", abort)?;
     // ジャケットや歌詞が写らなくても曲は転送できるので、変換は失敗にしない
     if let Err(e) = crate::media::copy_pictures_and_lyrics(src, dst) {
         log::warn!("copy_pictures_and_lyrics: {e}");
@@ -361,17 +373,43 @@ pub(crate) fn patch_chunk_offsets(buf: &mut [u8], map: &dyn Fn(u64) -> u64) -> R
 }
 
 fn run(cmd: &mut Command, tool: &str) -> Result<()> {
+    run_abortable(cmd, tool, &|| false)
+}
+
+/// `run` と同じ。終わるのを待つあいだ `abort` を見て、true ならプロセスを止めて `Error::Cancelled` を返す
+fn run_abortable(cmd: &mut Command, tool: &str, abort: &(dyn Fn() -> bool + Sync)) -> Result<()> {
+    use std::io::Read;
     cmd.stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let out = cmd
-        .output()
-        .map_err(|e| Error::Convert(t!("{tool} を起動できません: {e}", tool = tool, e = e)))?;
-    if !out.status.success() {
-        let msg = String::from_utf8_lossy(&out.stderr);
+    let mut child = cmd.spawn().map_err(|e| Error::Convert(t!("{tool} を起動できません: {e}", tool = tool, e = e)))?;
+    // stderr は別のスレッドで読む (たくさん書かれてパイプが詰まり、止まらないように)
+    let mut stderr = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(e) = stderr.as_mut() {
+            let _ = e.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let status = loop {
+        if let Some(st) = child.try_wait().map_err(|e| Error::Convert(e.to_string()))? {
+            break st;
+        }
+        if abort() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            return Err(Error::Cancelled);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let stderr = reader.join().unwrap_or_default();
+    if !status.success() {
+        let msg = String::from_utf8_lossy(&stderr);
         return Err(Error::Convert(
             msg.lines().rev().find(|l| !l.trim().is_empty()).map(str::to_string).unwrap_or_else(|| t!("{tool} エラー", tool = tool)),
         ));
@@ -382,6 +420,32 @@ fn run(cmd: &mut Command, tool: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 取り消したら ffmpeg を止めて Cancelled を返す (転送の前の変換。待たずにすぐ戻る)
+    #[test]
+    fn abort_stops_ffmpeg() {
+        let Some(ff) = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join("ffmpeg")).find(|f| f.is_file()))
+        else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("zenpod-abort-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("long.flac");
+        let ok = std::process::Command::new(&ff)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=600:amplitude=0.2", "-ac", "2", "-ar", "44100"])
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let started = std::time::Instant::now();
+        let r = convert_abortable(&ff, &src, &dir.join("out.m4a"), ConvertTarget::Aac { kbps: 256 }, 44100, &|| {
+            started.elapsed() > std::time::Duration::from_millis(300)
+        });
+        assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn detects_moov_position() {

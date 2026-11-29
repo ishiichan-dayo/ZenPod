@@ -87,6 +87,8 @@ export async function startTransfer(
   policy: DuplicatePolicy = duplicatePolicy(),
   // 省略すると設定の「いつも変換する」。null なら変換しない (ポッドキャストの同期)
   convertAllTo: string | null | undefined = alwaysConvertTo(),
+  // 重複をアルバム単位で判断するか (省略すると設定)。ポッドキャストの同期・プレイリストの取り込みでは使わない
+  byAlbum: boolean = duplicatesByAlbum(),
 ): Promise<boolean> {
   if (!state.snap) {
     toast(tr("iPod を接続してください"));
@@ -123,7 +125,7 @@ export async function startTransfer(
       losslessTo: getStored("convertLossless"),
       lossyTo: getStored("convertLossy"),
       convertAllTo: convertAllTo ?? undefined,
-      duplicatesByAlbum: duplicatesByAlbum(),
+      duplicatesByAlbum: byAlbum,
       videoSize: getStored("videoSize") ?? "640",
       photoAlbum: dropPhotoAlbum(),
       videoPlacement: dropVideoPlacement(),
@@ -282,7 +284,8 @@ export async function bindTransferEvents() {
       if (count && master) count.textContent = String(master.trackIds.length + state.transferAdded);
     }
     if (p.status === "working") state.sending.set(p.path, "working");
-    else if (p.status === "error") state.sending.delete(p.path);
+    // 別の版として送らなかった曲 (skipped) は iPod に入っていないので、エラーと同じく「転送済み」にしない (チェックも残す)
+    else if (p.status === "error" || p.status === "skipped") state.sending.delete(p.path);
     else {
       state.sending.set(p.path, "done");
       justDone.set(p.path, Date.now() + 700);
@@ -298,6 +301,27 @@ export async function bindTransferEvents() {
       if (!ev.payload.error) rb.dbTracks = ev.payload.tracks;
     }
     if (ev.payload.error) toast(tr("Rockbox のデータベースを作れませんでした: {a}", { a: ev.payload.error }), "error", 10000);
+  });
+  // アルバム単位の上書き: 今回送らなかった曲を消してよいか確かめる (消すのは「消す」を押したときだけ)
+  await listen<{ albums: { name: string; count: number }[] }>("album-removal", (ev) => {
+    const albums = ev.payload.albums;
+    const total = albums.reduce((n, a) => n + a.count, 0);
+    let remove = false;
+    void modal(
+      `<h3>${esc(tr("今回送らなかった曲を iPod から消しますか？"))}</h3>
+       <p>${esc(tr("次のアルバムを選んだ曲で上書きしました。アルバムを選んだ版だけにするには、iPod にある、今回送らなかった {n} 曲を消します。", { n: total.toLocaleString() }))}</p>
+       <pre class="errors">${esc(albums.map((a) => `${a.name}  (${tr("{n} 曲", { n: a.count.toLocaleString() })})`).join("\n"))}</pre>
+       <p class="muted">${esc(tr("消した曲の再生回数・評価は戻せません。"))}</p>
+       <div class="modal-actions"><button class="btn" data-x="keep">${esc(tr("消さない"))}</button><button class="btn danger" data-x="remove">${esc(tr("消す"))}</button></div>`,
+      (root, close) => {
+        root.querySelector('[data-x="keep"]')!.addEventListener("click", close);
+        root.querySelector('[data-x="remove"]')!.addEventListener("click", () => {
+          remove = true;
+          close();
+        });
+        root.querySelector<HTMLButtonElement>('[data-x="keep"]')!.focus();
+      },
+    ).then(() => invoke("confirm_album_removal", { remove }).catch(() => undefined));
   });
   await listen<TransferSummary>("transfer-done", async (ev) => {
     const s = ev.payload;
@@ -329,28 +353,31 @@ export async function bindTransferEvents() {
     if (s.removed) parts.push(tr("{n} 曲を削除", { n: s.removed }));
     if (s.duplicates) parts.push(visual ? tr("{n} 件は重複のためスキップ", { n: s.duplicates }) : tr("{n} 曲は重複のためスキップ", { n: s.duplicates }));
     if (s.cancelled) parts.push(tr("中止しました"));
+    // アルバム単位: どのアルバムが iPod にあったか (スキップした・入れ替えた)、同じ転送の中に別の版があったかを見せる
+    // (黙って混ざらないように。エラーがあったときも一緒に出す)
+    const section = (msg: string, list: string[]) =>
+      list.length ? `<p>${esc(msg)}</p><pre class="errors">${esc(list.join("\n"))}</pre>` : "";
+    const albumsHtml =
+      section(
+        lastPolicy !== "replace"
+          ? tr("次のアルバムは iPod にあったので、送りませんでした。")
+          : s.cancelled
+            ? tr("次のアルバムは iPod にあったので、選んだ曲で上書きしていました。中止したので途中までで、今回送らなかった曲は消していません。")
+            : tr("次のアルバムは iPod にあったので、選んだ曲で上書きしました。"),
+        s.albumsOnIpod ?? [],
+      ) +
+      section(tr("次のアルバムは、同じ転送の中に別の版 (別のフォルダ) があったので、先に出てきた版だけを送りました。"), s.albumsOtherRelease ?? []);
+    const ok = `<div class="modal-actions"><button class="btn primary" data-x="ok">OK</button></div>`;
+    const closeOnOk = (root: HTMLElement, close: () => void) => root.querySelector('[data-x="ok"]')!.addEventListener("click", close);
     if (s.saveError) {
-      await modal(
-        `<h3>${esc(tr("データベースの保存に失敗しました"))}</h3><p>${esc(s.saveError)}</p><div class="modal-actions"><button class="btn primary" data-x="ok">OK</button></div>`,
-        (root, close) => root.querySelector('[data-x="ok"]')!.addEventListener("click", close),
-      );
+      await modal(`<h3>${esc(tr("データベースの保存に失敗しました"))}</h3><p>${esc(s.saveError)}</p>${albumsHtml}${ok}`, closeOnOk);
     } else if (s.errors.length) {
       await modal(
-        `<h3>${esc(parts.join(" / "))}</h3><p>${esc(tr("{n} 件のエラーがありました。", { n: s.errors.length }))}</p><pre class="errors">${esc(s.errors.join("\n"))}</pre>
-         <div class="modal-actions"><button class="btn primary" data-x="ok">OK</button></div>`,
-        (root, close) => root.querySelector('[data-x="ok"]')!.addEventListener("click", close),
+        `<h3>${esc(parts.join(" / "))}</h3><p>${esc(tr("{n} 件のエラーがありました。", { n: s.errors.length }))}</p><pre class="errors">${esc(s.errors.join("\n"))}</pre>${albumsHtml}${ok}`,
+        closeOnOk,
       );
-    } else if (s.albumsOnIpod?.length) {
-      // アルバム単位: どのアルバムが iPod にあったか (スキップした・入れ替えた) を見せる (黙って混ざらないように)
-      const msg =
-        lastPolicy === "replace"
-          ? tr("次のアルバムは iPod にあったので、選んだ曲に入れ替えました。")
-          : tr("次のアルバムは iPod にあったので、送りませんでした。");
-      await modal(
-        `<h3>${esc(parts.join(" / "))}</h3><p>${esc(msg)}</p><pre class="errors">${esc(s.albumsOnIpod.join("\n"))}</pre>
-         <div class="modal-actions"><button class="btn primary" data-x="ok">OK</button></div>`,
-        (root, close) => root.querySelector('[data-x="ok"]')!.addEventListener("click", close),
-      );
+    } else if (albumsHtml) {
+      await modal(`<h3>${esc(parts.join(" / "))}</h3>${albumsHtml}${ok}`, closeOnOk);
     } else {
       toast(parts.join(" / "));
     }

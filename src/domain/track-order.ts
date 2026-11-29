@@ -140,13 +140,26 @@ export function artistKey(t: Track): string {
 /** 並べ替えの比べ方の中で何十万回も呼ばれるので、曲ごとに覚えておく */
 const releaseDirCache = new WeakMap<Track, string>();
 
+/**
+ * フォルダの名前の枚の印 (「CD1」「Disc 2」「(Disc 1)」「[CD 2]」「CD 1 of 2」など)。単語の頭の cd / disc / disk / ディスク +
+ * 区切り + 数字 (+「of 数字」) で、その後が単語の続きでないもの。Rust の domain::album_key::release_dir と同じ
+ */
+// tr: 訳さない (フォルダ名の「ディスク 1」などを見分ける)
+const DISC_MARK = /(^|[^\p{L}\p{N}])(?:disc|disk|cd|ディスク)[\s\-_.#]*\d+(?:\s*of\s*\d+)?(?![\p{L}\p{N}])/giu;
+
 export function releaseDir(t: Track): string {
   const hit = releaseDirCache.get(t);
   if (hit !== undefined) return hit;
   const parts = (t.pcPath ?? "").split(/[\\/]/);
   parts.pop();
-  // tr: 訳さない (フォルダ名の「ディスク 1」などを見分ける)
-  if (parts.length > 1 && /^(cd|disc|disk|ディスク)\s*\d+$/i.test(parts[parts.length - 1].trim())) parts.pop();
+  // 枚の印のあるフォルダは、印を取り除いた残りで見分ける (同じ版の別の枚のフォルダを 1 つの版にする)。印だけならその上のフォルダ
+  const last = (parts[parts.length - 1] ?? "").toLowerCase();
+  const rest = last.replace(DISC_MARK, "$1");
+  if (parts.length > 1 && rest !== last) {
+    parts.pop();
+    const name = rest.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (name) parts.push(name);
+  }
   const dir = parts.join("/");
   releaseDirCache.set(t, dir);
   return dir;

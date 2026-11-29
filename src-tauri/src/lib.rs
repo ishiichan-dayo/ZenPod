@@ -60,6 +60,7 @@ pub fn run() {
             devices::set_firewire_id,
             transfer::add_paths,
             transfer::cancel_transfer,
+            transfer::confirm_album_removal,
             transfer::export_tracks,
             library::remove_tracks,
             library::create_playlist,

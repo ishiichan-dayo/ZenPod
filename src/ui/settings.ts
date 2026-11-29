@@ -195,7 +195,7 @@ export async function openSettings() {
         </select>
       </div>
       <div class="set-dup">
-        <label for="set-dup-by">${esc(tr("判断の単位"))}<span class="check-hint">${esc(tr("アルバムごとにすると、iPod にすでにあるアルバムは、スキップならアルバムごと送らず、上書きなら選んだ曲に入れ替えます (今回送らない曲は iPod から消します)。同じアルバムの別の版が混ざりません"))}</span></label>
+        <label for="set-dup-by">${esc(tr("判断の単位"))}<span class="check-hint">${esc(tr("アルバムごとにすると、iPod にすでにあるアルバムは、スキップならアルバムごと送らず、上書きなら選んだ曲で上書きし、今回送らなかった曲を消すか確かめます。一緒に送る曲に同じアルバムの別の版 (別のフォルダ) があれば、先の版だけを送ります。同じアルバムの別の版が混ざりません。ポッドキャストとオーディオブックは曲ごとに判断します"))}</span></label>
         <select id="set-dup-by" data-store="duplicatesBy">
           <option value="song" ${duplicatesByAlbum() ? "" : "selected"}>${esc(tr("曲ごと"))}</option>
           <option value="album" ${duplicatesByAlbum() ? "selected" : ""}>${esc(tr("アルバムごと"))}</option>

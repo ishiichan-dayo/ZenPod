@@ -27,6 +27,8 @@ pub enum AppEvent {
     PcScanProgress(Count),
     /// PC の音楽フォルダの読み込みで、新しく読めた曲 (初めて開くときは時間がかかるので、読めた順に少しずつ出す)
     PcScanTracks(PcScanTracks),
+    /// アルバム単位の上書きで、今回書かなかった曲を消してよいか (画面が確かめて `answer_album_removal` で答える)
+    AlbumRemoval(AlbumRemoval),
     AliasProgress(Count),
     /// iPod が USB につながった / 外れた
     UsbIpod(bool),
@@ -48,6 +50,7 @@ impl AppEvent {
             AppEvent::RockboxReread(_) => "rockbox-reread-done",
             AppEvent::PcScanProgress(_) => "pc-scan-progress",
             AppEvent::PcScanTracks(_) => "pc-scan-tracks",
+            AppEvent::AlbumRemoval(_) => "album-removal",
             AppEvent::AliasProgress(_) => "alias-progress",
             AppEvent::UsbIpod(_) => "usb-ipod",
             AppEvent::PodcastDownload(_) => "podcast-download",
@@ -63,6 +66,19 @@ pub struct OpenPartial {
     pub tracks: Vec<TrackView>,
     /// 前回開いたときの一覧 (iPod の中をたどり終わる前にまとめて 1 回)。false は初めて開くときの読めた曲
     pub cached: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct AlbumRemoval {
+    pub albums: Vec<AlbumRemovalItem>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct AlbumRemovalItem {
+    /// アルバムの名前 ("アルバム — アーティスト")
+    pub name: String,
+    /// 消す曲の数
+    pub count: usize,
 }
 
 #[derive(Serialize, Clone)]
@@ -86,7 +102,8 @@ pub struct TransferProgress {
     pub file: String,
     /// ファイルの場所 (PC の一覧で、終わった曲から「転送済み」を付けるため)
     pub path: String,
-    /// "working" | "converting" | "added" | "duplicate" | "replaced" | "error"
+    /// "working" | "converting" | "added" | "duplicate" | "replaced" | "skipped" | "error"
+    /// (skipped はアルバム単位で、同じ転送の中の別の版として送らなかった曲。iPod には入っていない)
     pub status: &'static str,
     pub message: Option<String>,
     /// 転送し始めた曲のジャケット (下のバーに出す小さな data URL)。"working" のときだけ
@@ -114,6 +131,8 @@ pub struct TransferSummary {
     pub albums_on_ipod: Vec<String>,
     /// アルバム単位の上書きで消した、今回送らなかった曲の数
     pub removed: usize,
+    /// アルバム単位で判断したとき、同じ転送の中に別の版 (別のフォルダ) があったので、後の版を送らなかったアルバム
+    pub albums_other_release: Vec<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -181,7 +200,7 @@ mod tests {
         assert_eq!(j(&ArtworkProgress::write(1, 4)), r#"{"phase":"write","done":1,"total":4}"#);
         assert_eq!(
             j(&AppEvent::TransferDone(TransferSummary::default())),
-            r#"{"added":0,"duplicates":0,"replaced":0,"errors":[],"cancelled":false,"saveError":null,"videos":0,"photos":0,"albumsOnIpod":[],"removed":0}"#
+            r#"{"added":0,"duplicates":0,"replaced":0,"errors":[],"cancelled":false,"saveError":null,"videos":0,"photos":0,"albumsOnIpod":[],"removed":0,"albumsOtherRelease":[]}"#
         );
         assert_eq!(
             j(&AppEvent::RockboxDbDone(RockboxDbDone { tracks: 5, error: None })),

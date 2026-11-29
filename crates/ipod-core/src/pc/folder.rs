@@ -133,7 +133,8 @@ fn walk_parallel(root: &Path, threads: usize) -> Vec<(PathBuf, std::time::System
     let queue = Mutex::new(Queue { dirs: vec![root.to_path_buf()], busy: 0 });
     let changed = Condvar::new();
     let out = Mutex::new(Vec::new());
-    let linked = Mutex::new(HashSet::new());
+    // たどったリンク先 (輪で止まるように)。最初のフォルダも入れておく
+    let linked = Mutex::new(fs::canonicalize(root).into_iter().collect::<HashSet<_>>());
     let stat = |m: &fs::Metadata| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len());
     std::thread::scope(|sc| {
         for _ in 0..threads {
@@ -162,9 +163,13 @@ fn walk_parallel(root: &Path, threads: usize) -> Vec<(PathBuf, std::time::System
                         if ft.is_symlink() {
                             match fs::metadata(&path) {
                                 Ok(m) if m.is_dir() => {
-                                    // リンクで輪になっていても止まるように、たどったリンク先は覚える
-                                    if fs::canonicalize(&path).is_ok_and(|c| linked.lock().unwrap().insert(c)) {
-                                        dirs.push(path);
+                                    // リンクで輪になっていても止まるように、たどったリンク先は覚える。
+                                    // 自分のいる場所の祖先 (上のフォルダ) へのリンクはたどらない (walkdir と同じ)
+                                    if let Ok(c) = fs::canonicalize(&path) {
+                                        let ancestor = fs::canonicalize(&dir).is_ok_and(|d| d.starts_with(&c));
+                                        if !ancestor && linked.lock().unwrap().insert(c) {
+                                            dirs.push(path);
+                                        }
                                     }
                                 }
                                 Ok(m) if m.is_file() && media::is_audio_file(&path) => {
@@ -700,19 +705,20 @@ mod tests {
             std::os::unix::fs::symlink(root.join("A"), root.join("B/A へのリンク")).unwrap();
             std::os::unix::fs::symlink(&root, root.join("A/1/上へ")).unwrap();
         }
-        let names = |v: Vec<(std::path::PathBuf, std::time::SystemTime, u64)>| {
-            let mut n: Vec<String> =
-                v.into_iter().map(|(p, _, size)| format!("{} {size}", p.file_name().unwrap().to_string_lossy())).collect();
-            n.sort();
-            n.dedup();
-            n
+        // 場所と大きさで、重複も含めてそのまま比べる (同じ曲を二重に数えていないか)
+        let paths = |v: Vec<(std::path::PathBuf, std::time::SystemTime, u64)>| -> Vec<(std::path::PathBuf, u64)> {
+            v.into_iter().map(|(p, _, size)| (p, size)).collect()
         };
         let one = super::audio_files_with_stat(&root, 1);
         let many = super::audio_files_with_stat(&root, 8);
         assert!(many.windows(2).all(|w| w[0].0 <= w[1].0), "場所の順");
-        assert_eq!(names(many), names(one));
-        let got = names(super::audio_files_with_stat(&root, 8));
-        assert_eq!(got, ["00 曲.flac 1", "01 曲.flac 1", "02 曲.flac 1", "03 曲.flac 1"]);
+        assert_eq!(paths(many), paths(one));
+        let mut names: Vec<String> =
+            super::audio_files_with_stat(&root, 8).into_iter().map(|(p, ..)| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        names.dedup();
+        names.sort();
+        names.dedup();
+        assert_eq!(names, ["00 曲.flac", "01 曲.flac", "02 曲.flac", "03 曲.flac"]);
     }
 
     /// 前回のキャッシュから、そのフォルダの中の曲だけをすぐ出す (名前が似ている別のフォルダは含めない)

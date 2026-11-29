@@ -324,6 +324,13 @@ impl Library {
     pub fn add_file(&mut self, src: &Path, ffmpeg: Option<&Path>, opts: &AddOptions) -> Result<AddOutcome> {
         self.add_file_preconverted(src, ffmpeg, opts, None)
     }
+    /// iPod にある同じ曲の ID (重複の判定は転送と同じ)
+    pub fn duplicate_id(&mut self, src: &Path) -> Option<u64> {
+        match self {
+            Library::Ipod(l) => l.duplicate_id(src),
+            Library::Rockbox(l) => l.duplicate_id(src),
+        }
+    }
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
     pub fn conversion_plan(&mut self, src: &Path, opts: &AddOptions) -> Result<Option<ConversionPlan>> {
         match self {

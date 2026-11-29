@@ -79,6 +79,9 @@ fn removing_hostile_track_keeps_outside_file() {
     assert_eq!(ipod.track_file(evil_id), None);
     assert_eq!(ipod.track_file(ok_id), Some(inside.clone()));
     assert_eq!(ipod.remove_tracks(&[evil_id, ok_id]).unwrap(), 2);
+    // 曲のファイルは DB の保存が成功してから消す
+    assert!(inside.exists(), "保存する前は消さない");
+    ipod.save().unwrap();
     assert!(outside.exists(), "iPod の外のファイルは消さない");
     assert!(!inside.exists());
     let _ = std::fs::remove_dir_all(&base);

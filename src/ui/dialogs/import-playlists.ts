@@ -166,7 +166,8 @@ export async function importPlaylists() {
           // 先に転送して、終わったら (transfer-done) 取り込む。送った曲はタグで結び付く
           close();
           state.afterTransfer = async () => void (await runImport());
-          if (!(await startTransfer(send, null))) state.afterTransfer = null;
+          // アルバム単位の判断は使わない (取り込みで結び付ける曲を消したり、送る曲を飛ばしたりしないように)
+          if (!(await startTransfer(send, null, undefined, undefined, false))) state.afterTransfer = null;
           return;
         }
         saving = true;

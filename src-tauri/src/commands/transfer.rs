@@ -25,6 +25,12 @@ pub fn add_paths(
     Ok(state.zen.transfer.start(&paths, playlist_id.as_deref(), &options)?)
 }
 
+/// アルバム単位の上書きで、今回書かなかった曲を消すかの返事
+#[tauri::command]
+pub fn confirm_album_removal(state: State<AppState>, remove: bool) {
+    state.zen.transfer.answer_album_removal(remove);
+}
+
 #[tauri::command]
 pub fn cancel_transfer(state: State<AppState>) {
     state.zen.transfer.cancel();

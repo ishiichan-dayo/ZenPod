@@ -20,10 +20,10 @@ pub struct ConversionPlan {
 }
 
 impl ConversionPlan {
-    /// 一時ファイルへ変換する。失敗したら一時ファイルは残さない
-    pub fn run(&self, src: &Path, ffmpeg: Option<&Path>) -> Result<Preconverted> {
+    /// 一時ファイルへ変換する。失敗したら一時ファイルは残さない。`abort` が true を返したら ffmpeg を止める (転送を取り消したとき)
+    pub fn run(&self, src: &Path, ffmpeg: Option<&Path>, abort: &(dyn Fn() -> bool + Sync)) -> Result<Preconverted> {
         let pre = Preconverted { path: temp_path(self.target.ext())?, plan: *self };
-        crate::ipod::convert_for_transfer(src, &pre.path, self.target, self.sample_rate, self.afconvert, ffmpeg)?;
+        crate::ipod::convert_for_transfer(src, &pre.path, self.target, self.sample_rate, self.afconvert, ffmpeg, abort)?;
         Ok(pre)
     }
 }

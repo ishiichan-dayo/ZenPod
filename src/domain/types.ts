@@ -114,7 +114,7 @@ export interface Progress {
   total: number;
   file: string;
   path: string;
-  status: "working" | "converting" | "added" | "duplicate" | "replaced" | "error";
+  status: "working" | "converting" | "added" | "duplicate" | "replaced" | "skipped" | "error";
   message: string | null;
   /** 動画の変換の進み具合 (0〜1)。"converting" のときだけ */
   percent?: number;
@@ -134,6 +134,8 @@ export interface TransferSummary {
   albumsOnIpod: string[];
   /** アルバム単位の上書きで消した、今回送らなかった曲の数 */
   removed: number;
+  /** アルバム単位で判断したとき、同じ転送の中に別の版があったので、後の版を送らなかったアルバム */
+  albumsOtherRelease: string[];
 }
 
 export type SortKey =

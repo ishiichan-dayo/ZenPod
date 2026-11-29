@@ -42,8 +42,10 @@ pub struct Playback {
     ffmpeg: Arc<Ffmpeg>,
     prefs: Arc<Prefs>,
     transcoder: Arc<dyn Transcoder>,
-    /// 再生用に変換した直近の 1 曲 (曲の場所, FLAC)。メモリ上だけに置き、ディスクには書かない
-    converted: Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>,
+    /// 再生用に変換した直近の 2 曲 (曲の場所, FLAC)。メモリ上だけに置き、ディスクには書かない。
+    /// 2 曲覚えるのは、Linux の再生 (media_server) が曲全体を塊ごとに頼むときに、前の曲の残りの要求と次の曲の要求が
+    /// 入れ違っても、そのたびに変換し直さないため
+    converted: Mutex<Vec<(PathBuf, Arc<Vec<u8>>)>>,
 }
 
 impl Playback {
@@ -126,7 +128,7 @@ impl Playback {
 
     /// 再生用に変換した FLAC (直前と同じ曲なら変換し直さない)
     fn converted(&self, path: &PathBuf) -> Result<Arc<Vec<u8>>, AudioReply> {
-        let cached = self.converted.lock().unwrap().as_ref().filter(|(p, _)| p == path).map(|(_, d)| d.clone());
+        let cached = self.converted.lock().unwrap().iter().find(|(p, _)| p == path).map(|(_, d)| d.clone());
         if let Some(d) = cached {
             return Ok(d);
         }
@@ -137,7 +139,12 @@ impl Playback {
             return Err(AudioReply::fail(500, t!("再生用の変換に失敗しました")));
         };
         let d = Arc::new(bytes);
-        *self.converted.lock().unwrap() = Some((path.clone(), d.clone()));
+        let mut c = self.converted.lock().unwrap();
+        c.retain(|(p, _)| p != path);
+        c.push((path.clone(), d.clone()));
+        if c.len() > 2 {
+            c.remove(0);
+        }
         Ok(d)
     }
 }

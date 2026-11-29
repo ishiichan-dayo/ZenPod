@@ -415,9 +415,12 @@ fn lyrics_dest(lyrics: &Path, audio: &Path) -> PathBuf {
 }
 
 /// 同じ名前のファイルがあれば " (2)" などを付ける
-/// 同じファイルの名前か (iPod の FAT32 は大文字・小文字を区別しない)
+/// 同じファイルの名前か。iPod の FAT32 は大文字・小文字を区別せず、macOS はたどった場所を NFD で返す
+/// (タグから作る名前は NFC) ので、NFC にそろえて小文字で比べる
 fn same_file_name(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    use unicode_normalization::UnicodeNormalization;
+    let key = |p: &Path| p.to_string_lossy().nfc().collect::<String>().to_lowercase();
+    key(a) == key(b)
 }
 
 fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
@@ -1237,6 +1240,12 @@ impl RockboxLib {
         forced.or(needs.then_some(opts.lossy_to))
     }
 
+    /// iPod にある同じ曲の ID (重複の判定は転送と同じ)。アルバム単位でスキップした曲をプレイリストに足すときに使う
+    pub fn duplicate_id(&mut self, src: &Path) -> Option<u64> {
+        let info = media::read_info(src).ok()?;
+        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..Default::default() }).map(|(id, _)| id)
+    }
+
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
     pub fn conversion_plan(&mut self, src: &Path, opts: &AddOptions) -> Result<Option<preconvert::ConversionPlan>> {
         let info = media::read_info(src)?;
@@ -1297,9 +1306,10 @@ impl RockboxLib {
         // (先に一時の名前に書き、古い曲を消してから名前を変える。そうしないと「曲名 (2)」になる。配布リポジトリの Issue #30)
         let replaced_file = dup.as_ref().and_then(|(id, _)| self.track_file(*id));
         let wanted = dir.join(format!("{stem}.{out_ext}"));
-        let same_name = replaced_file.as_ref().is_some_and(|p| same_file_name(p, &wanted));
-        let (dest, staging) = if same_name {
-            (wanted, Some(unique_path(&dir, &format!(".zenpod-new {stem}"), &out_ext)))
+        let same_name = replaced_file.as_ref().filter(|p| same_file_name(p, &wanted));
+        let (dest, staging) = if let Some(old) = same_name {
+            // 名前は古いファイルのまま (表記の違う別のファイルを上書きしないように)
+            (old.clone(), Some(unique_path(&dir, &format!(".zenpod-new {stem}"), &out_ext)))
         } else {
             (unique_path(&dir, &stem, &out_ext), None)
         };
@@ -1359,12 +1369,24 @@ impl RockboxLib {
                     let _ = fs::remove_file(&l);
                 }
             }
-            let _ = fs::remove_file(&p);
-            if let Some(tmp) = &staging
-                && let Err(e) = fs::rename(tmp, &dest)
-            {
-                let _ = fs::remove_file(tmp);
-                return Err(e.into());
+            match &staging {
+                // 同じ名前で入れ替える: 古いファイルを退避してから名前を変え、うまくいったら退避を消す (失敗したら元に戻す)
+                Some(tmp) => {
+                    let backup = p.with_file_name(format!(".zenpod-old {}", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
+                    if let Err(e) = fs::rename(&p, &backup) {
+                        let _ = fs::remove_file(tmp);
+                        return Err(e.into());
+                    }
+                    if let Err(e) = fs::rename(tmp, &dest) {
+                        let _ = fs::rename(&backup, &p);
+                        let _ = fs::remove_file(tmp);
+                        return Err(e.into());
+                    }
+                    let _ = fs::remove_file(&backup);
+                }
+                None => {
+                    let _ = fs::remove_file(&p);
+                }
             }
             cleanup_dirs(self.root(), &self.layout, p.parent());
             if let Some(d) = p.parent() {
@@ -1411,18 +1433,27 @@ impl RockboxLib {
 
     /// 曲のファイルを消す。空になったアルバム・アーティストのフォルダも消す
     pub fn remove_tracks(&mut self, ids: &[u64]) -> Result<usize> {
-        let set: HashSet<u64> = ids.iter().copied().collect();
-        let mut n = 0;
+        let wanted: HashSet<u64> = ids.iter().copied().collect();
+        // 実際に消せた曲だけを一覧から外す (途中で消せないファイルがあっても、それまでに消した曲が一覧に残らないように)
+        let mut set: HashSet<u64> = HashSet::new();
+        let mut first_err = None;
         let mut dirs = Vec::new();
         let mut lyrics = DirLyrics::default();
-        for t in self.tracks.iter().filter(|t| set.contains(&t.id)) {
+        for t in self.tracks.iter().filter(|t| wanted.contains(&t.id)) {
+            match fs::remove_file(&t.path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    first_err.get_or_insert(e);
+                    continue;
+                }
+                _ => {}
+            }
             for l in lyrics.of(&t.path) {
                 let _ = fs::remove_file(&l);
             }
-            fs::remove_file(&t.path).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })?;
             dirs.push(t.path.parent().map(Path::to_path_buf));
-            n += 1;
+            set.insert(t.id);
         }
+        let n = set.len();
         self.tracks.retain(|t| !set.contains(&t.id));
         self.db_dirty |= n > 0;
         self.dup_index = None;
@@ -1438,7 +1469,10 @@ impl RockboxLib {
         }
         self.assign_covers(Some(&changed));
         self.info.free_bytes = fs4::available_space(self.root()).unwrap_or(self.info.free_bytes);
-        Ok(n)
+        match first_err {
+            Some(e) => Err(e.into()),
+            None => Ok(n),
+        }
     }
 
     /// 曲のファイル名を変える (拡張子とフォルダはそのまま)。`renames` は (曲 ID, 新しい名前 (拡張子を除く))。
@@ -2149,6 +2183,15 @@ pub fn is_installed(root: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    /// macOS がたどった場所 (NFD) とタグから作った名前 (NFC) を、FAT32 と同じく大文字・小文字も区別せずに同じとみなす
+    #[test]
+    fn same_file_name_ignores_normalization_and_case() {
+        let nfd = std::path::Path::new("/ipod/Music/A/01 Ca\u{301}fe\u{301} \u{30ab}\u{3099}.m4a");
+        let nfc = std::path::Path::new("/ipod/Music/A/01 C\u{e1}f\u{e9} \u{30ac}.M4A");
+        assert!(super::same_file_name(nfd, nfc));
+        assert!(!super::same_file_name(nfc, std::path::Path::new("/ipod/Music/A/02 Cafe.m4a")));
+    }
     use super::*;
 
     #[test]

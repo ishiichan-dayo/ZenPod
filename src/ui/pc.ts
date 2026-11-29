@@ -230,7 +230,7 @@ function askOverwrite(total: number, dup: number): Promise<DuplicatePolicy | nul
       `<h3>${esc(tr("転送済みの曲があります"))}</h3>
        <p>${esc(all ? tr("選んだ {n} 曲はすべて、iPod に同じ曲があります。上書きしますか？", { n: total.toLocaleString() }) : tr("選んだ {n} 曲のうち {a} 曲は、iPod に同じ曲があります。上書きしますか？", { n: total.toLocaleString(), a: dup.toLocaleString() }))}</p>
        <p class="muted">${esc(tr("上書きしても、再生回数・評価・プレイリストはそのまま残ります。"))}</p>
-       ${duplicatesByAlbum() ? `<p class="muted">${esc(tr("判断の単位がアルバムごとなので、上書きすると、そのアルバムの今回送らない曲は iPod から消します。"))}</p>` : ""}
+       ${duplicatesByAlbum() ? `<p class="muted">${esc(tr("判断の単位がアルバムごとなので、上書きしたあとに、そのアルバムの今回送らなかった曲を消すか確かめます。"))}</p>` : ""}
        <div class="modal-actions">
          <button class="btn" data-x="cancel">${esc(tr("キャンセル"))}</button>
          <span class="spacer"></span>

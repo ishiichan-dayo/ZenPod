@@ -237,38 +237,57 @@ fn duplicates_by_album() {
         // 2 枚組: 1 枚目は 1 枚組の最初の 3 曲 (同じ曲とみなされる)、2 枚目は別の 2 曲
         let mut two: Vec<String> = ["A", "B", "C"].iter().enumerate().map(|(i, t)| mk("2cd", &format!("1-{i}.flac"), t, &(i + 1).to_string(), "1")).collect();
         two.extend(["E", "F"].iter().enumerate().map(|(i, t)| mk("2cd", &format!("2-{i}.flac"), t, &(i + 1).to_string(), "2")));
-        let transfer = |paths: &[String], json: &str| {
+        // `remove`: 今回書かなかった曲を消すかの確認 (album-removal) への答え
+        let transfer = |paths: &[String], json: &str, remove: bool| {
             *w.events.1.lock().unwrap() = None;
+            let asked = || w.events.names().iter().filter(|n| **n == "album-removal").count();
+            let before = asked();
             w.zen.transfer.start(paths, None, &serde_json::from_str(json).unwrap()).unwrap();
             let started = std::time::Instant::now();
+            let mut answered = false;
             while w.events.last_transfer().is_none() {
                 assert!(started.elapsed() < std::time::Duration::from_secs(60), "転送が終わらない");
+                if !answered && asked() > before {
+                    w.zen.transfer.answer_album_removal(remove);
+                    answered = true;
+                }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            w.events.last_transfer().unwrap()
+            (w.events.last_transfer().unwrap(), answered)
         };
         let titles = || {
             let mut t: Vec<String> = w.zen.session.snapshot().unwrap().tracks.unwrap().into_iter().map(|t| t.title).collect();
             t.sort();
             t
         };
-        let done = transfer(&one, r#"{"skipDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac"}"#);
-        assert_eq!(done["added"], 4, "{mode:?} {done}");
+        // iPod にまだ無いアルバムの 2 つの版を一緒に送ると、先に出てきた版 (1 枚組) だけを送る
+        let skip = r#"{"skipDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac","duplicatesByAlbum":true}"#;
+        let replace = r#"{"skipDuplicates":true,"replaceDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac","duplicatesByAlbum":true}"#;
+        let both: Vec<String> = one.iter().chain(two.iter()).cloned().collect();
+        let (done, _) = transfer(&both, skip, true);
+        assert_eq!((done["added"].as_u64(), done["duplicates"].as_u64()), (Some(4), Some(5)), "{mode:?} {done}");
+        assert_eq!(done["albumsOtherRelease"], serde_json::json!(["アルバム — アーティスト"]), "{mode:?} {done}");
+        assert_eq!(done["albumsOnIpod"], serde_json::json!([]), "{mode:?} {done}");
+        assert_eq!(titles(), ["A", "B", "C", "D"], "{mode:?}");
         // スキップ (アルバム単位): iPod にあるアルバムなので 1 曲も送らない
-        let done = transfer(&two, r#"{"skipDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac","duplicatesByAlbum":true}"#);
-        assert_eq!((done["added"].as_u64(), done["duplicates"].as_u64()), (Some(0), Some(5)), "{mode:?} {done}");
+        let (done, asked) = transfer(&two, skip, true);
+        assert_eq!((done["added"].as_u64(), done["duplicates"].as_u64(), asked), (Some(0), Some(5), false), "{mode:?} {done}");
         assert_eq!(done["albumsOnIpod"], serde_json::json!(["アルバム — アーティスト"]), "{mode:?} {done}");
         assert_eq!(titles(), ["A", "B", "C", "D"], "{mode:?}");
-        // 上書き (アルバム単位): 2 枚組の版だけになる (D は消え、E・F が入る)
-        let done = transfer(
-            &two,
-            r#"{"skipDuplicates":true,"replaceDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac","duplicatesByAlbum":true}"#,
-        );
-        assert_eq!((done["replaced"].as_u64(), done["added"].as_u64(), done["removed"].as_u64()), (Some(3), Some(2), Some(1)), "{mode:?} {done}");
+        // 上書き (アルバム単位) で、消すかの確認に「消さない」と答えると、D は残る
+        let (done, asked) = transfer(&two, replace, false);
+        assert_eq!((done["replaced"].as_u64(), done["added"].as_u64(), done["removed"].as_u64(), asked), (Some(3), Some(2), Some(0), true), "{mode:?} {done}");
+        assert_eq!(titles(), ["A", "B", "C", "D", "E", "F"], "{mode:?}");
+        // 「消す」と答えると、2 枚組の版だけになる
+        let (done, asked) = transfer(&two, replace, true);
+        assert_eq!((done["replaced"].as_u64(), done["removed"].as_u64(), asked), (Some(5), Some(1), true), "{mode:?} {done}");
         assert_eq!(titles(), ["A", "B", "C", "E", "F"], "{mode:?}");
-        // 曲ごと (今までどおり) なら、1 枚組を送り直すと D だけ足されて混ざる
-        let done = transfer(&one, r#"{"skipDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac"}"#);
-        assert_eq!((done["added"].as_u64(), done["duplicates"].as_u64()), (Some(1), Some(3)), "{mode:?} {done}");
+        // 上書きでも、同じ転送の中の別の版の曲があるアルバムは消さない (聞きもしない)
+        let (done, asked) = transfer(&both, replace, true);
+        assert_eq!((done["removed"].as_u64(), asked), (Some(0), false), "{mode:?} {done}");
+        // 曲ごと (今までどおり) なら、1 枚組の D だけ足されて混ざる
+        let (done, _) = transfer(&one, r#"{"skipDuplicates":true,"autoReading":false,"artwork":false,"losslessTo":"alac"}"#, true);
+        assert_eq!(done["albumsOnIpod"], serde_json::json!([]), "{mode:?} {done}");
     }
 }
 

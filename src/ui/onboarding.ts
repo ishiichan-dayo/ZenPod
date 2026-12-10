@@ -100,7 +100,7 @@ export async function showOnboarding(start: OnbStep = "welcome") {
           <ul class="onb-boxes">
             ${box(ICON_CONVERT, tr("自動で変換"), ff?.nativeFlac ? tr("Ogg / Opus / WMA なども、iPod で聞ける形にして送ります") : tr("FLAC / Ogg なども、iPod で聞ける形にして送ります"))}
             ${box(ICON_SEND, tr("ボタン 1 つで入る"), mac ? tr("約 30MB をダウンロード。管理者権限は不要です") : tr("約 80MB をダウンロード。管理者権限は不要です"))}
-            ${box(ICON_GEAR, tr("あとから消せる"), tr("設定の「変換 (ffmpeg)」で、いつでも削除できます"))}
+            ${box(ICON_GEAR, tr("あとから消せる"), tr("設定の「変換」で、いつでも削除できます"))}
           </ul>
           <div class="onb-ff-action">
             ${ffState === "error" ? `<div class="onb-ff-error">${esc(ffError)}</div>` : ""}
@@ -138,7 +138,7 @@ export async function showOnboarding(start: OnbStep = "welcome") {
           </div>
           ${
             rbAnswer === "yes"
-              ? tip(tr("曲がまだ少ない iPod には「{a}」の形で置きます。あとから設定の「転送」で変えられます。", { a: layoutToDisplay(getStored("rbLayoutDefault") ?? LAYOUT_DEFAULT) }))
+              ? tip(tr("曲がまだ少ない iPod には「{a}」の形で置きます。あとから設定の「Rockbox」で変えられます。", { a: layoutToDisplay(getStored("rbLayoutDefault") ?? LAYOUT_DEFAULT) }))
               : ""
           }`;
       }

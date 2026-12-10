@@ -1,4 +1,4 @@
-// アプリの設定 (一般・転送・変換・読み・iPod・このアプリについて)
+// アプリの設定 (一般・外観・転送・アートワーク・読み・変換・Rockbox・ポッドキャスト・iPod・このアプリについて)
 
 import { t as tr } from "../i18n";
 import { invoke, listen } from "../infra/tauri";
@@ -22,6 +22,7 @@ import { busySave, confirmBox } from "./modal";
 import { applySnapshot, renderAll, switchLangLive } from "./render";
 import { artSizeHtml, bindArtSize } from "./art-size";
 import { renderLayoutCard } from "./rockbox-layout";
+import { ICON_FOLDER, ICON_PHOTO, ICON_POD } from "./icons";
 import { renderRows } from "./rows";
 import { CONVERT_LOSSLESS, CONVERT_LOSSY, convertOptions, duplicatePolicy, duplicatesByAlbum } from "./transfer";
 import type { DuplicatePolicy } from "./transfer";
@@ -49,6 +50,10 @@ export const ICON_CONVERT = '<svg viewBox="0 0 24 24"><path d="M7 7h11l-3-3 1.4-
 const ICON_YOMI = '<svg viewBox="0 0 24 24"><path d="M4 5h16v2H4V5Zm0 4h10v2H4V9Zm0 4h16v2H4v-2Zm0 4h10v2H4v-2Z"/></svg>';
 export const ICON_IPOD = '<svg viewBox="0 0 24 24"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm1 2v6h8V4H8Zm4 8a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm0 2.25a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Z"/></svg>';
 
+/** 太陽 (Lucide の sun アイコン、ISC ライセンス)。設定の「外観」 */
+const ICON_SUN =
+  '<svg class="icon-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
+
 const ICON_INFO = '<svg viewBox="0 0 24 24"><path d="M11 7h2v2h-2V7Zm0 4h2v6h-2v-6Zm1-9a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z"/></svg>';
 
 const RELEASES_URL = "https://github.com/ishiichan-dayo/ZenPod";
@@ -56,9 +61,13 @@ const KOFI_URL = "https://ko-fi.com/ishiichan_dayo";
 
 const SETTINGS_CATS: { id: SettingsCat; label: string; icon: string }[] = [
   { id: "general", label: "一般", icon: ICON_GEAR },
+  { id: "appearance", label: "外観", icon: ICON_SUN },
   { id: "transfer", label: "転送", icon: ICON_SEND },
-  { id: "convert", label: "変換 (ffmpeg)", icon: ICON_CONVERT },
+  { id: "artwork", label: "アートワーク", icon: ICON_PHOTO },
   { id: "yomi", label: "読み", icon: ICON_YOMI },
+  { id: "convert", label: "変換", icon: ICON_CONVERT },
+  { id: "rockbox", label: "Rockbox", icon: ICON_FOLDER },
+  { id: "podcast", label: "ポッドキャスト", icon: ICON_POD },
   { id: "ipod", label: "iPod", icon: ICON_IPOD },
   { id: "about", label: "このアプリについて", icon: ICON_INFO },
   // 開発版だけ: 確認用の操作のボタン (devSettingsHtml)
@@ -136,7 +145,12 @@ export async function openSettings() {
       </div>
     </div>
     <div class="set-card">
-      <div class="set-title">${esc(tr("外観"))}</div>
+      ${check("trackLinks", tr("曲の一覧のアーティスト名・アルバム名を押すと、その一覧へ移る"))}
+    </div>
+    </section>
+    <section class="set-section" data-cat="appearance">
+    <h2 class="set-head">${esc(tr("外観"))}</h2>
+    <div class="set-card">
       <div class="seg" role="radiogroup" aria-label="${esc(tr("外観"))}">
         ${(
           [
@@ -163,22 +177,6 @@ export async function openSettings() {
       </div>
       <div class="check-hint">${esc(navigator.userAgent.includes("Mac") ? tr("⌘ + / ⌘ − / ⌘ 0 でも変えられます") : tr("Ctrl + / Ctrl − / Ctrl 0 でも変えられます"))}</div>
     </div>
-    <div class="set-card">
-      ${check("trackLinks", tr("曲の一覧のアーティスト名・アルバム名を押すと、その一覧へ移る"))}
-    </div>
-    <div class="set-card">
-      <div class="set-title">${esc(tr("アップデート"))}</div>
-      <div class="field-row set-item set-update-row">
-        <span class="muted">${esc(tr("バージョン {a}", { a: appVersion }))}</span>
-        <span class="spacer"></span>
-        <button class="btn" id="set-update-check">${esc(tr("アップデートを確認"))}</button>
-      </div>
-      ${check("autoUpdate", tr("起動時にアップデートを確認する"))}
-      <div class="set-tidy-row">
-        <div><div>${esc(tr("先行版"))}</div><div class="check-hint">${esc(tr("報告を受けて直した不具合などを、次のアップデートより先に試せる版です"))}</div></div>
-        <button class="btn" id="set-update-early">${esc(tr("確認"))}</button>
-      </div>
-    </div>
     </section>
     <section class="set-section" data-cat="transfer">
     <h2 class="set-head">${esc(tr("転送"))}</h2>
@@ -204,22 +202,35 @@ export async function openSettings() {
           <option value="album" ${duplicatesByAlbum() ? "selected" : ""}>${esc(tr("アルバムごと"))}</option>
         </select>
       </div>
+    </div>
+    </section>
+    <section class="set-section" data-cat="artwork">
+    <h2 class="set-head">${esc(tr("アートワーク"))}</h2>
+    <div class="set-card">
       ${check("artwork", tr("ジャケット画像も転送する"), tr("曲に埋め込まれた画像か、同じフォルダの cover.jpg など"))}
       ${check("shrinkArtwork", tr("埋め込み画像を縮小する"), tr("iPod に入れるコピーだけを縮めた JPEG にします (PC のファイルは変わりません)。Rockbox ではアートワークの表示が速くなります"))}
       <div class="set-dup set-art-size ${pref("shrinkArtwork") ? "" : "hidden"}">
         <label for="set-art-size">${esc(tr("縮小する大きさ (長い辺)"))}</label>
         ${artSizeHtml("set-art-size")}
       </div>
-      ${check("autoReading", tr("日本語の曲名・アーティスト名に読みを付ける"), tr("日本語の曲名が iPod で正しい順に並びます (日本語以外の曲名は変わりません)"))}
     </div>
+    </section>
+    <section class="set-section" data-cat="yomi">
+    <h2 class="set-head">${esc(tr("読み"))}</h2>
     <div class="set-card">
-      <div class="set-title">${esc(tr("ポッドキャスト"))}</div>
-      ${check("podcastSyncOnConnect", tr("iPod をつないだら、ポッドキャストの同期を確かめる"), tr("送る新しい回か、消す聞き終わった回があるときだけ、確認の一覧を出します"))}
+      ${check("autoReading", tr("日本語の曲名・アーティスト名に読みを付ける"), tr("日本語の曲名が iPod で正しい順に並びます (日本語以外の曲名は変わりません)"))}
+      ${check("confirmReadings", tr("「読みを自動生成」の前に変更内容を確認する"))}
     </div>
-    <div class="set-card" id="set-layout"></div>
+    <!-- iPod OS の iPod を開いているときだけ (renderSettingsDevice) -->
+    <div class="set-card" id="set-tidy-yomi">
+      <div class="set-tidy-row">
+        <div><div>${esc(tr("全曲に読みを付ける"))}</div><div class="check-hint">${esc(tr("日本語の曲名・アーティスト名に読みを付けて、iPod で正しい順に並ぶようにします (日本語以外は変わりません)"))}</div></div>
+        <button class="btn" data-tidy="yomi">${esc(tr("実行"))}</button>
+      </div>
+    </div>
     </section>
     <section class="set-section" data-cat="convert">
-    <h2 class="set-head">${esc(tr("変換 (ffmpeg)"))}</h2>
+    <h2 class="set-head">${esc(tr("変換"))}</h2>
     <div class="set-card">
       <div class="set-title">${esc(tr("変換先の形式"))}</div>
       <div class="set-convert">
@@ -269,10 +280,14 @@ export async function openSettings() {
       <div class="hint">${esc(tr("変換に使う ffmpeg を「参照」で選べます。選ばなければ自動で探します。"))}</div>
     </div>
     </section>
-    <section class="set-section" data-cat="yomi">
-    <h2 class="set-head">${esc(tr("読み"))}</h2>
+    <section class="set-section" data-cat="rockbox">
+    <h2 class="set-head">Rockbox</h2>
+    <div class="set-card" id="set-layout"></div>
+    </section>
+    <section class="set-section" data-cat="podcast">
+    <h2 class="set-head">${esc(tr("ポッドキャスト"))}</h2>
     <div class="set-card">
-      ${check("confirmReadings", tr("「読みを自動生成」の前に変更内容を確認する"))}
+      ${check("podcastSyncOnConnect", tr("iPod をつないだら、ポッドキャストの同期を確かめる"), tr("送る新しい回か、消す聞き終わった回があるときだけ、確認の一覧を出します"))}
     </div>
     </section>
     <section class="set-section" data-cat="ipod">
@@ -281,10 +296,6 @@ export async function openSettings() {
     <div class="set-card muted" id="set-device-none">${esc(tr("iPod を接続すると、機種・場所・FireWire GUID を確認できます。"))}</div>
     <div class="set-card" id="set-tidy">
       <div class="set-title">${esc(tr("ライブラリの整理"))}</div>
-      <div class="set-tidy-row" id="set-tidy-yomi">
-        <div><div>${esc(tr("全曲に読みを付ける"))}</div><div class="check-hint">${esc(tr("日本語の曲名・アーティスト名に読みを付けて、iPod で正しい順に並ぶようにします (日本語以外は変わりません)"))}</div></div>
-        <button class="btn" data-tidy="yomi">${esc(tr("実行"))}</button>
-      </div>
       <div class="set-tidy-row">
         <div><div>${esc(tr("アーティスト名の表記ゆれをまとめる"))}</div><div class="check-hint">${esc(tr("同じアーティストの違う表記 (「YOASOBI」と「Yoasobi」のような大文字・小文字の違いや、「米津玄師」と「Kenshi Yonezu」のような別の文字での表記) を見つけて、1 つにそろえます"))}</div></div>
         <button class="btn" data-tidy="artists">${esc(tr("実行"))}</button>
@@ -296,7 +307,18 @@ export async function openSettings() {
     <h2 class="set-head">${esc(tr("このアプリについて"))}</h2>
     <div class="set-card">
       <div class="set-title">ZenPod</div>
-      <div class="muted">${esc(tr("バージョン {a}", { a: appVersion }))}</div>
+      <div class="field-row set-item set-update-row">
+        <span class="muted">${esc(tr("バージョン {a}", { a: appVersion }))}</span>
+        <span class="spacer"></span>
+        <button class="btn" id="set-update-check">${esc(tr("アップデートを確認"))}</button>
+      </div>
+      ${check("autoUpdate", tr("起動時にアップデートを確認する"))}
+      <div class="set-tidy-row">
+        <div><div>${esc(tr("先行版"))}</div><div class="check-hint">${esc(tr("報告を受けて直した不具合などを、次のアップデートより先に試せる版です"))}</div></div>
+        <button class="btn" id="set-update-early">${esc(tr("確認"))}</button>
+      </div>
+    </div>
+    <div class="set-card">
       <div class="set-tidy-row">
         <div><div>${esc(tr("配布ページ"))}</div><div class="check-hint">${esc(tr("最新版のダウンロードと、使い方・対応機種の説明"))}</div></div>
         <button class="btn" data-url="${RELEASES_URL}">${esc(tr("開く"))}</button>
@@ -309,6 +331,8 @@ export async function openSettings() {
         <div><div>${esc(tr("ライセンス"))}</div><div class="check-hint">${esc(tr("ZenPod は GPL-3.0 のオープンソースです。使っているライブラリのライセンスの一覧を開きます"))}</div></div>
         <button class="btn" data-url="${RELEASES_URL}/blob/main/THIRD_PARTY_LICENSES.md">${esc(tr("開く"))}</button>
       </div>
+    </div>
+    <div class="set-card">
       <div class="set-item set-analytics">${check("analytics", tr("匿名の利用状況を送る"))}
         <!-- 送らないもの (個人情報) を枠で目立たせていつも出し、送るものは開いて見る。スイッチの label の外に置く -->
         <div class="check-hint set-analytics-lead">${esc(tr("使っている人の数や動作の速さを知ってアプリの改善に役立てるため、1 日 1 回送ります。"))}</div>
@@ -535,10 +559,10 @@ export function renderSettingsDevice() {
   const d = state.snap?.device;
   el.classList.toggle("hidden", !d);
   document.getElementById("set-device-none")?.classList.toggle("hidden", !!d);
-  // ライブラリの整理は iPod があるときだけ。書き込めない・転送中は押せない
+  // ライブラリの整理は iPod があるときだけ (全曲の読みは iPod OS だけ)。書き込めない・転送中は押せない
   document.getElementById("set-tidy")?.classList.toggle("hidden", !d);
-  document.getElementById("set-tidy-yomi")?.classList.toggle("hidden", isRockbox());
-  document.querySelectorAll<HTMLButtonElement>("#set-tidy [data-tidy]").forEach((b) => (b.disabled = !writable() || state.transferring));
+  document.getElementById("set-tidy-yomi")?.classList.toggle("hidden", !d || isRockbox());
+  document.querySelectorAll<HTMLButtonElement>("#settings-body [data-tidy]").forEach((b) => (b.disabled = !writable() || state.transferring));
   if (!d) {
     el.innerHTML = "";
     return;
@@ -633,7 +657,7 @@ export function closeSettings() {
 
 /**
  * iPod 全体の整理 (たまにしか使わない操作)。サイドバーの「ミュージック」の右クリックと、
- * 設定の「iPod」にある「ライブラリの整理」から使う
+ * 設定の「iPod」の「ライブラリの整理」と「読み」の「全曲に読みを付ける」から使う
  */
 export function tidyMenuItems(): MenuItem[] {
   const off = !writable() || state.transferring;

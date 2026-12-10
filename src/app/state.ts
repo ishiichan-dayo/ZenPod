@@ -121,7 +121,18 @@ export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.g
  * 設定ページ。変更はその場で反映する (保存ボタンなし)。
  * FireWire GUID だけは iPod の保存に関わるので「適用」を押したときに反映する
  */
-export type SettingsCat = "general" | "transfer" | "convert" | "yomi" | "ipod" | "about" | "debug";
+export type SettingsCat =
+  | "general"
+  | "appearance"
+  | "transfer"
+  | "artwork"
+  | "yomi"
+  | "convert"
+  | "rockbox"
+  | "podcast"
+  | "ipod"
+  | "about"
+  | "debug";
 
 
 export let appVersion = "";

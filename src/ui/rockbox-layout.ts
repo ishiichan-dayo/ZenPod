@@ -39,7 +39,7 @@ function storeLayout(root: string, template: string) {
  * 今までの形 (Music/アーティスト/アルバム) と違えば「この形で転送しますか？」と聞く (勝手には変えない)
  */
 /**
- * 聞かずに決めた転送先の形を知らせる。「設定で変える」なら設定の「転送」の形の欄を開く
+ * 聞かずに決めた転送先の形を知らせる。「設定で変える」なら設定の「Rockbox」を開く
  */
 async function noticeLayout(template: string, matched: boolean) {
   const example = (await call<string>("preview_rockbox_layout", { template })) ?? "";
@@ -66,9 +66,8 @@ async function noticeLayout(template: string, matched: boolean) {
     false,
   );
   if (!toSettings) return;
-  state.settingsCat = "transfer";
+  state.settingsCat = "rockbox";
   await openSettings();
-  document.getElementById("set-layout")?.scrollIntoView({ block: "start" });
 }
 
 /** 推測できない (曲が少ない) iPod に、既定の形で置くと知らせたか (iPod の root の一覧。iPod ごとに 1 回) */
@@ -120,7 +119,7 @@ export async function applyRockboxLayout(s: Snapshot) {
   const example = await call<string>("preview_rockbox_layout", { template: g.template });
   const ok = await confirmBox(
     tr("転送先のフォルダの形を合わせますか？"),
-    tr("この iPod の曲は「{a}」の形で並んでいるようです ({n} 曲中 {m} 曲)。新しく転送する曲も同じ形で置きますか？ 例: {b}。あとから設定の「転送」で変えられます。", {
+    tr("この iPod の曲は「{a}」の形で並んでいるようです ({n} 曲中 {m} 曲)。新しく転送する曲も同じ形で置きますか？ 例: {b}。あとから設定の「Rockbox」で変えられます。", {
       a: layoutToDisplay(g.template),
       n: g.total.toLocaleString(),
       m: g.matched.toLocaleString(),
@@ -137,7 +136,7 @@ export async function applyRockboxLayout(s: Snapshot) {
 }
 
 /**
- * 設定の「転送」の、Rockbox の転送先の形の欄。Rockbox の iPod を開いていればその iPod の形、
+ * 設定の「Rockbox」の、転送先の形の欄。Rockbox の iPod を開いていればその iPod の形、
  * そうでなければ新しい iPod の既定の形 (はじめの案内で選んだもの) を変える
  */
 export function renderLayoutCard() {
@@ -150,11 +149,11 @@ export function renderLayoutCard() {
   el.dataset.key = key;
   const current = (device && storedLayout(device)) ?? getStored("rbLayoutDefault") ?? LAYOUT_DEFAULT;
   el.innerHTML = `
-    <div class="set-title">${esc(tr("転送先のフォルダの形 (Rockbox)"))}</div>
+    <div class="set-title">${esc(tr("転送先のフォルダの形"))}</div>
     <div class="layout-target muted">${esc(device ? tr("この iPod: {a}", { a: s!.name }) : tr("新しい iPod の既定の形 (Rockbox の iPod を開くと、その iPod の形を変えられます)"))}</div>
     <div class="hint">${esc(tr("Rockbox の iPod に曲を転送するときの置き場所です。「/」で区切った最後がファイル名です。ポッドキャストとオーディオブックは Podcasts / Audiobooks に置きます。変えても、今ある曲は動かしません。"))}</div>
     <div class="rn-parts" id="set-layout-parts"></div>
-    <div class="tok-editor" id="set-layout-input" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="${esc(tr("転送先のフォルダの形 (Rockbox)"))}"></div>
+    <div class="tok-editor" id="set-layout-input" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="${esc(tr("転送先のフォルダの形"))}"></div>
     <div class="tok-hint muted">${esc(tr("部品はドラッグで足したり並べ替えたりできます。欄の外へ出すと外れます。"))}</div>
     <div class="layout-preview muted" id="set-layout-preview"></div>
     <div class="set-title layout-presets-title">${esc(tr("よく使う形"))}</div>

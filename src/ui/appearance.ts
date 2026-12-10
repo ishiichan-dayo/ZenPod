@@ -28,7 +28,7 @@ export function changeZoom(dir: 1 | -1 | 0, notify = true) {
   if (notify) showZoomToast(tr("表示の大きさ: {a}%", { a: Math.round(next * 100) }));
 }
 
-/** 設定の「一般」の表示の大きさの欄 (開いていれば)。キーで変えたときも書き直す */
+/** 設定の「外観」の表示の大きさの欄 (開いていれば)。キーで変えたときも書き直す */
 export function renderZoomSetting() {
   const v = zoomPref();
   const value = document.getElementById("set-zoom-value");

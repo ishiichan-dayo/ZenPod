@@ -169,7 +169,7 @@ export async function syncPodcasts(onConnect = false, only?: PodFeed) {
         else picked[k].delete(i);
         update();
       });
-      // 「確かめない」は、同期してもしなくても覚える (設定の「転送」で戻せる)
+      // 「確かめない」は、同期してもしなくても覚える (設定の「ポッドキャスト」で戻せる)
       const skip = m.querySelector<HTMLInputElement>("#pod-sync-skip");
       const close2 = () => {
         if (skip?.checked) setPref("podcastSyncOnConnect", false);

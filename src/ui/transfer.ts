@@ -102,7 +102,7 @@ export async function startTransfer(
     toast(tr("転送中です。完了後にもう一度ドロップしてください"), "error");
     return false;
   }
-  // 初めての転送: これからの転送で埋め込み画像を縮小するかと、その大きさを選んでもらう (1 回だけ。設定の「転送」で変えられる)
+  // 初めての転送: これからの転送で埋め込み画像を縮小するかと、その大きさを選んでもらう (1 回だけ。設定の「アートワーク」で変えられる)
   if (getStored("shrinkArtworkAsked") !== "1" && !(await askShrinkArtwork())) return false;
   // iPod OS は再生できない形式を変換して送る。変換がある転送では、変換先を確かめてもらう (「次回から確認しない」まで)。
   // 「変換して転送」は形式を選んだばかりなので聞かない (設定の「いつも変換する」も形式を選んであるので聞かない)
@@ -207,7 +207,7 @@ function askShrinkArtwork(): Promise<boolean> {
            : tr("iPod OS は曲に埋め込まれた画像を使わないので、縮小すると iPod の容量を節約できます。iPod の画面のアートワークは変わりません。"),
        )} ${esc(tr("縮小するのは iPod に入れるコピーだけで、PC の元のファイルは変わりません。"))}</p>
        <div class="shrink-size"><label for="first-size">${esc(tr("縮小する大きさ (長い辺)"))}</label>${artSizeHtml("first-size")}</div>
-       <div class="hint">${esc(tr("これからの転送すべてに使います。あとから設定の「転送」で変えられます。"))}</div>
+       <div class="hint">${esc(tr("これからの転送すべてに使います。あとから設定の「アートワーク」で変えられます。"))}</div>
        <div class="modal-actions"><button class="btn" data-x="no">${esc(tr("縮小しない"))}</button><button class="btn primary" data-x="yes">${esc(tr("縮小する"))}</button></div>`,
       (root, close) => {
         bindArtSize(root, "first-size");

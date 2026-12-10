@@ -5918,7 +5918,7 @@ dependencies = [
 
 [[package]]
 name = "zenpod"
-version = "2.12.9"
+version = "2.12.10"
 dependencies = [
  "base64 0.23.1",
  "chrono",

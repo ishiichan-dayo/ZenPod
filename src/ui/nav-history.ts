@@ -108,12 +108,11 @@ function albumOpen(): boolean {
   return state.layout === "albums" && state.openAlbum !== null;
 }
 
-/** 見出しの左の戻るボタン。戻る先があるときだけ見せる */
+/** 見出しの左の戻るボタン。戻る先が無いときは押せない形 (薄く) にする */
 export function renderBackButton() {
   // 無くなった一覧 (消したプレイリスト・外した iPod や PC のフォルダ) へは戻らない
   for (let i = back.length - 1; i >= 0; i--) if (!viewExists(back[i].view)) back.splice(i, 1);
   const b = $<HTMLButtonElement>("btn-nav-back");
-  // 戻れないときも場所は空けておく (出し入れで見出しが左右に動かないように)
   b.disabled = !(back.length || albumOpen()) || !!state.reorder;
   const label = navigator.userAgent.includes("Mac") ? tr("戻る (⌘ [)") : tr("戻る (Alt + ←)");
   b.title = label;

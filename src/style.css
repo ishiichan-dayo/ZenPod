@@ -4692,9 +4692,6 @@ input.switch:disabled {
   /* 見出しとの間は gap と合わせて 16px */
   margin-right: 8px;
 }
-.view-head #btn-nav-back:disabled {
-  visibility: hidden;
-}
 .album-grid {
   flex: 1;
   min-height: 0;

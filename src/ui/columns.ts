@@ -48,7 +48,7 @@ export const COLUMNS: Column[] = [
   { key: "trackNr", label: "曲順", width: "56px", num: true, title: "トラック番号 (2 枚目以降のディスクは「2-5」)" },
   { key: "filetype", label: "種類", width: "64px" },
   { key: "fileName", label: "ファイル名", width: "minmax(120px, 1.6fr)" },
-  { key: "bitrate", label: "ビットレート", width: "96px", num: true, only: "ipod" },
+  { key: "bitrate", label: "ビットレート", width: "96px", num: true },
   { key: "size", label: "サイズ", width: "76px", num: true },
   { key: "duration", label: "時間", width: "64px", num: true },
   { key: "dateAdded", label: "追加日", width: "96px", num: true, only: "ipod" },
@@ -318,7 +318,6 @@ export function renderTableHead() {
   const openedTitle = albumOpen ? state.rows[0]?.album || tr("アルバムなし") : null;
   $("view-title").textContent =
     openedTitle ?? (isPcAll() ? tr("PC のすべての曲") : folder ? folderName(folder) : pl ? (pl.podcast ? tr("ポッドキャスト") : pl.name) : (VIEW_TITLE[state.view] ? tr(VIEW_TITLE[state.view]) : tr("すべての曲")));
-  $("btn-album-back").classList.toggle("hidden", !albumOpen);
   $("btn-edit-rules").classList.toggle("hidden", !(pl?.smart && !albumOpen && writable()));
   $("btn-reorder").classList.toggle("hidden", !(pl && editablePlaylist(pl.id) && !albumOpen && writable() && !state.reorder));
   // スマートプレイリストには曲を直接足せない (足した曲は条件に合うときだけ入る) ので、曲を追加のボタンは出さない

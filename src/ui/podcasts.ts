@@ -290,7 +290,7 @@ export function renderPodView() {
   $("view-title").textContent = tr("@side:ポッドキャスト");
   $("view-count").textContent = tr("{n} 回", { n: f.episodes.length });
   $("view-stats").textContent = "";
-  for (const id of ["btn-add", "btn-edit-rules", "btn-reorder", "btn-album-back", "album-head-art"]) $(id).classList.add("hidden");
+  for (const id of ["btn-add", "btn-edit-rules", "btn-reorder", "album-head-art"]) $(id).classList.add("hidden");
   document.querySelector(".view-head")!.classList.remove("album-open");
   const cover = pod.covers.get(f.id);
   // 「iPod に [新しい / 古い / 送らない] 方から [3 回] を置く」と、文の中に 2 つのセレクトを置く (送らないときは数を出さない)

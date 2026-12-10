@@ -30,6 +30,7 @@ import { initScrollbars } from "./ui/scrollbar";
 import { bindSideSections } from "./ui/side-sections";
 import { selectView } from "./ui/sidebar";
 import { bindTransferEvents } from "./ui/transfer";
+import { withoutHistory } from "./ui/nav-history";
 import { idleUpdateButton, initTitlebar } from "./ui/titlebar";
 import { checkForUpdate } from "./ui/update";
 
@@ -79,7 +80,7 @@ async function main() {
   await watchUsbIpod();
   await pollDevices();
   // iPod が無ければ PC の音楽フォルダを開いておく (iPod はあとから接続すれば読み込む)
-  if (!state.snap && state.view === "library" && state.pc.folders.length) selectView(PC_ALL);
+  if (!state.snap && state.view === "library" && state.pc.folders.length) withoutHistory(() => selectView(PC_ALL));
   setInterval(pollDevices, 2500);
   // ポッドキャスト: 購読の一覧を読み、前回から時間がたった番組だけフィードを確かめる
   void podLoad.then(() => refreshPodcasts(undefined, true, POD_REFRESH_AGE));

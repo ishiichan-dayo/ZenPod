@@ -980,6 +980,13 @@ body.side-reordering .side-item {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* アーティスト名・アルバム名: 押すとその一覧へ移る (マウスを乗せると下線) */
+.cell-link {
+  cursor: pointer;
+}
+.cell-link:hover {
+  text-decoration: underline;
+}
 .cell.idx {
   color: var(--muted);
   font-size: 11px;
@@ -4679,9 +4686,14 @@ input.switch:disabled {
 #view-stats:empty {
   display: none;
 }
-.view-head #btn-album-back {
+.view-head #btn-nav-back {
   align-self: center;
   flex: none;
+  /* 見出しとの間は gap と合わせて 16px */
+  margin-right: 8px;
+}
+.view-head #btn-nav-back:disabled {
+  visibility: hidden;
 }
 .album-grid {
   flex: 1;

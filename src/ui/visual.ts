@@ -580,7 +580,7 @@ function openAlbum(id: string | null) {
 }
 
 function renderVisualHead() {
-  for (const id of ["btn-edit-rules", "btn-reorder", "btn-album-back", "album-head-art"]) $(id).classList.add("hidden");
+  for (const id of ["btn-edit-rules", "btn-reorder", "album-head-art"]) $(id).classList.add("hidden");
   document.querySelector(".view-head")!.classList.remove("album-open");
   const add = $("btn-add");
   add.classList.remove("hidden");

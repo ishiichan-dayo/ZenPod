@@ -1,7 +1,7 @@
 // 再生 (ipodaudio:// から少しずつ読む) と下のプレーヤー
 
 import { t as tr } from "../i18n";
-import { rowTop } from "../app/rows";
+import { computeRows, rowTop } from "../app/rows";
 import { PC_ALL } from "../app/selectors";
 import { $, ROW_H, state } from "../app/state";
 import type { Layout } from "../app/state";
@@ -14,6 +14,7 @@ import { albumArtCache, loadAlbumArt } from "./album-grid";
 import { esc, isEnter } from "./dom";
 import { reduceMotion, replayClass, toast } from "./feedback";
 import { ICON_LIB } from "./icons";
+import { navigate } from "./nav-history";
 import { renderAll } from "./render";
 import { renderRows } from "./rows";
 import { renderSelbar } from "./selbar";
@@ -210,27 +211,43 @@ function plLink(go: string, text: string): string {
   return `<span class="pl-link" role="link" tabindex="0" data-go="${go}" title="${esc(tr("{a} を一覧で表示", { a: text }))}">${esc(text)}</span>`;
 }
 
-/**
- * 再生中の曲を一覧で出す。iPod の曲は iPod の一覧、PC の曲は PC のすべての曲へ移り、検索は解除する。
- * go: track = その曲 (アルバムを開いてその行へ) / artist = アーティスト表示 / album = アルバム表示
- */
+/** 再生中の曲を一覧で出す。iPod の曲は iPod の一覧、PC の曲は PC のすべての曲へ移る */
 function revealPlaying(go: "track" | "artist" | "album") {
   const t = findTrack(player.current ?? "");
-  if (!t || (!t.pcPath && !state.snap)) return;
+  if (t) revealTrack(t, go, t.pcPath ? PC_ALL : "library");
+}
+
+/**
+ * 曲を `view` の一覧で出し、検索は解除する。
+ * go: track = その曲 (アルバムを開いてその行へ) / artist = アーティスト表示 / album = アルバム表示。
+ * `artist` を渡すと、そのアーティストの見出しがあればそこを開く (無ければアルバムアーティスト)
+ */
+export function revealTrack(t: Track, go: "track" | "artist" | "album", view: string, artist?: string) {
+  navigate(() => revealTrackNow(t, go, view, artist));
+}
+
+function revealTrackNow(t: Track, go: "track" | "artist" | "album", view: string, artist?: string) {
+  if (!t.pcPath && !state.snap) return;
   if (state.settingsOpen) closeSettings();
   if (state.search) {
     state.search = "";
     $<HTMLInputElement>("search").value = "";
   }
-  const v = t.pcPath ? PC_ALL : "library";
-  if (state.view !== v) selectView(v);
+  if (state.view !== view) selectView(view);
   const layout: Layout = go === "artist" ? "artists" : go === "album" || t.album ? "albums" : "tracks";
   if (state.layout !== layout) {
     state.layout = layout;
     setStored("layout", layout);
   }
   state.openAlbum = layout === "albums" ? albumKey(t) : null;
-  if (layout === "artists") state.artist = artistKey(t);
+  if (layout === "artists") {
+    state.artist = artist || artistKey(t);
+    // 見出しが無ければ一覧の先頭のアーティストになる
+    if (artist) {
+      computeRows();
+      if (state.artist !== artist) state.artist = artistKey(t);
+    }
+  }
   state.selected.clear();
   state.anchor = -1;
   state.focused = null;

@@ -13,6 +13,7 @@ import { withTransition } from "./feedback";
 import { showMenu } from "./menu";
 import type { MenuItem } from "./menu";
 import { renderAll } from "./render";
+import { rememberPlace } from "./nav-history";
 
 // tr: 使う側で訳す
 const SORT_LABEL = { artist: "アーティスト", album: "アルバム名", year: "年", added: "追加日", name: "名前", count: "曲の数", order: "デフォルト" };
@@ -133,6 +134,7 @@ export function renderSortButton() {
 
 export function setLayout(layout: Layout): Promise<void> {
   if (state.layout === layout) return Promise.resolve();
+  rememberPlace();
   return withTransition(() => {
     state.layout = layout;
     state.openAlbum = null;

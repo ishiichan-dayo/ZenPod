@@ -11,6 +11,7 @@ import { ICON_LIB } from "./icons";
 import { CHECK_MARK, ICON_PAUSE, ICON_PLAY, eqBars, player } from "./player";
 import { renderAll } from "./render";
 import { renderSelbar } from "./selbar";
+import { rememberPlace } from "./nav-history";
 
 /** アルバムのジャケット (大きめ)。"i:<画像 ID>" / "p:<場所>" → data URL (null = なし) */
 export const albumArtCache = new Map<string, string | null>();
@@ -263,6 +264,7 @@ export function albumTrackIds(key: string): string[] {
  */
 export function openAlbum(key: string | null): Promise<void> {
   const prev = state.openAlbum;
+  if (key !== prev) rememberPlace();
   const cardArt = (k: string) => {
     const i = albumGroups().findIndex((g) => g.key === k);
     return document.querySelector<HTMLElement>(`.album-card[data-album="${i}"] .album-art`);

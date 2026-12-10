@@ -177,6 +177,8 @@ export interface PcTrack {
   discNr: number;
   year: number;
   size: number;
+  /** ビットレート (kbps、分からなければ 0) */
+  bitrateKbps: number;
   /** リリースの種類 ("album" / "single" など、小文字。不明なら空) */
   releaseType: string;
   /** 並べ替え用の読み (ファイルのソート用タグ)。古い版の読み取り結果には無い */
@@ -203,7 +205,7 @@ export function pcTrackToTrack(p: PcTrack): Track {
     discNr: p.discNr,
     year: p.year,
     size: p.size,
-    bitrate: 0,
+    bitrate: p.bitrateKbps ?? 0,
     playCount: 0,
     rating: 0,
     filetype: "",

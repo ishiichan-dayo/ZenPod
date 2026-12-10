@@ -60,7 +60,7 @@ export async function loadPrefs() {
   }
 }
 
-export function pref(key: "skipDuplicates" | "autoReading" | "artwork" | "shrinkArtwork" | "confirmReadings" | "confirmConvert" | "autoUpdate" | "analytics" | "podcastSyncOnConnect"): boolean {
+export function pref(key: "skipDuplicates" | "autoReading" | "artwork" | "shrinkArtwork" | "confirmReadings" | "confirmConvert" | "autoUpdate" | "analytics" | "podcastSyncOnConnect" | "trackLinks"): boolean {
   return getStored(key) !== "0";
 }
 

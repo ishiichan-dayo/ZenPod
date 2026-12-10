@@ -2,14 +2,15 @@
 
 import { t as tr } from "../i18n";
 import { albumGroups } from "../app/rows";
-import { currentPlaylist, editablePlaylist, isPcView, writable } from "../app/selectors";
+import { PC_ALL, currentPlaylist, editablePlaylist, isPcView, writable } from "../app/selectors";
 import { $, ROW_H, state } from "../app/state";
+import type { Track } from "../domain/types";
 import { albumArtCache, albumArtSource } from "./album-grid";
 import { artCache, pcArtCache } from "./artwork-cells";
 import { showDetails } from "./dialogs/details";
 import { esc } from "./dom";
 import { sendPcTracks } from "./pc";
-import { findTrack, playTrack, togglePlay } from "./player";
+import { findTrack, playTrack, revealTrack, togglePlay } from "./player";
 import { moveDraft } from "./playlist-reorder";
 import { addToPlaylist, newPlaylist, selectedIds } from "./selection-actions";
 import { clickSelect, rowIndexAt, toggleSelect } from "./table-select";
@@ -51,19 +52,26 @@ export function onRowMouseDown(e: MouseEvent) {
     toggleSelect(i, e.shiftKey);
     return;
   }
-  clickSelect(i, e);
-  // ダブルクリック: 再生。押すたびに行を描き直すので、ブラウザの dblclick は同じ行の上と
-  // みなされず届かない (一覧全体に出る)。押した行・時間・位置で自前で判定する
-  const now = Date.now();
-  const prev = lastRowDown;
-  lastRowDown = { i, at: now, x: e.clientX, y: e.clientY };
-  if (
-    !e.shiftKey && !e.ctrlKey && !e.metaKey &&
-    prev && prev.i === i && now - prev.at < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6
-  ) {
+  // アーティスト名・アルバム名のリンク: ドラッグせずに離したら、その一覧へ移る (行は選ばない)。Shift・Ctrl・⌘ を押していたら行を選ぶ
+  const link = (e.target as HTMLElement).closest<HTMLElement>(".cell-link");
+  if (link && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+    linkDown = { t, go: link.dataset.go as LinkGo };
     lastRowDown = null;
-    playTrack(t.id);
-    return;
+  } else {
+    clickSelect(i, e);
+    // ダブルクリック: 再生。押すたびに行を描き直すので、ブラウザの dblclick は同じ行の上と
+    // みなされず届かない (一覧全体に出る)。押した行・時間・位置で自前で判定する
+    const now = Date.now();
+    const prev = lastRowDown;
+    lastRowDown = { i, at: now, x: e.clientX, y: e.clientY };
+    if (
+      !e.shiftKey && !e.ctrlKey && !e.metaKey &&
+      prev && prev.i === i && now - prev.at < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6
+    ) {
+      lastRowDown = null;
+      playTrack(t.id);
+      return;
+    }
   }
   drag.pending = {
     x: e.clientX,
@@ -130,6 +138,17 @@ export function onArtistMouseDown(e: MouseEvent) {
 /** 直前に行を押したときの行・時刻・位置 (ダブルクリックの判定用) */
 let lastRowDown: { i: number; at: number; x: number; y: number } | null = null;
 
+type LinkGo = "artist" | "albumArtist" | "album";
+/** 押したリンク (離したときに移る) */
+let linkDown: { t: Track; go: LinkGo } | null = null;
+
+/** 一覧のリンクの先へ移る。iPod の曲は iPod の全曲、PC の曲は今の PC のフォルダ (PC 以外からは PC のすべての曲) */
+function followLink({ t, go }: { t: Track; go: LinkGo }) {
+  const view = !t.pcPath ? "library" : isPcView() ? state.view : PC_ALL;
+  if (go === "album") revealTrack(t, "album", view);
+  else revealTrack(t, "artist", view, go === "artist" ? t.artist : t.albumArtist);
+}
+
 export function onMouseMove(e: MouseEvent) {
   if (drag.pending && !drag.active) {
     if (Math.hypot(e.clientX - drag.pending.x, e.clientY - drag.pending.y) < 6) return;
@@ -192,6 +211,8 @@ function updateDragTarget(x: number, y: number) {
 }
 
 export async function onMouseUp() {
+  const link = linkDown;
+  linkDown = null;
   const wasActive = drag.active;
   const target = drag.target;
   const ids = drag.ids;
@@ -201,6 +222,7 @@ export async function onMouseUp() {
   $("drag-ghost").classList.add("hidden");
   clearDropMarks();
   if (wasActive) drag.endedAt = Date.now();
+  if (!wasActive && link) return followLink(link);
   if (!wasActive || !target) return;
 
   if (ids.some((id) => id.startsWith("pc:"))) {

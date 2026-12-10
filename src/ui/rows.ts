@@ -10,6 +10,7 @@ import { fmtBytes, fmtDay, fmtDur } from "../domain/format";
 import { fileKind, fileNameOf, hasArtwork } from "../domain/track-order";
 import { KIND_LABEL } from "../domain/types";
 import type { SortKey, Track } from "../domain/types";
+import { pref } from "../infra/prefs";
 import { renderAlbumGrid, renderAlbumGridSkeleton, skelStyle } from "./album-grid";
 import { artistBlockHtml, loadBlockArt, renderArtistList } from "./artist-list";
 import { artHtml, loadVisibleArtwork, pcArtHtml } from "./artwork-cells";
@@ -105,6 +106,9 @@ export function renderRows(scrollOnly = false) {
   // PC のフォルダ表示: iPod に同じ曲がある行に印を付ける
   const onIpod = isPcView() ? onIpodIndex() : null;
   const cols = visibleColumns();
+  // アーティスト名・アルバム名は押すとその一覧へ移る (今その一覧を出しているときは除く)
+  const links = pref("trackLinks");
+  const albumOpen = state.layout === "albums" && state.openAlbum !== null;
   const rowHtml = (i: number) => {
     const t = rows[i];
     const sel = (state.selected.has(t.id) ? " selected" : "") + (state.focused === t.id ? " focused" : "");
@@ -143,6 +147,13 @@ export function renderRows(scrollOnly = false) {
                   ? `<span class="ipod-badge working"><span class="spinner small"></span>${esc(tr("転送中"))}</span>`
                   : ""
             }</div>`;
+          case "artist":
+          case "albumArtist":
+          case "album": {
+            const text = cellText(c.key, t);
+            const link = links && text && (c.key === "album" ? !albumOpen : !(artistsView && text === state.artist));
+            return `<div class="cell">${link ? `<span class="cell-link" data-go="${c.key}">${esc(text)}</span>` : esc(text)}</div>`;
+          }
           default:
             return `<div class="cell${c.num ? " num" : ""}">${esc(cellText(c.key, t))}</div>`;
         }

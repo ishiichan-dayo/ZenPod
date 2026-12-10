@@ -24,6 +24,7 @@ import { showSettingsPane } from "./settings";
 import { renderSidebar } from "./sidebar";
 import { renderStatus, summaryCache } from "./status";
 import { renderVisualView, syncVisual } from "./visual";
+import { renderBackButton } from "./nav-history";
 
 /** 今の表示がまだ出せるか (iPod の曲・PC・ポッドキャスト・動画と写真 (iPod があるとき)・プレイリスト) */
 function viewValid(s: Snapshot | null): boolean {
@@ -83,6 +84,7 @@ export function renderAll() {
   showSettingsPane();
   renderHeader();
   renderSidebar();
+  renderBackButton();
   computeRows();
   // ポッドキャストの番組は、曲の一覧の代わりに回の一覧を出す
   $("pod-view").classList.toggle("hidden", !isPodView());

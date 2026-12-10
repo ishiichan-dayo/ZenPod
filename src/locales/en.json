@@ -102,7 +102,6 @@
   "取り出し": "Eject",
   "ライブラリ": "Library",
   "プレイリスト": "Playlists",
-  "← アルバム": "← Albums",
   "＋ 曲を追加": "+ Add Songs",
   "曲": "Songs",
   "一致するアーティストがありません": "No matching artists",
@@ -117,7 +116,6 @@
   "新規プレイリスト": "New Playlist",
   "音楽フォルダを追加": "Add Music Folder",
   "ドラッグで幅を変更 (ダブルクリックで元に戻す)": "Drag to resize (double-click to reset)",
-  "アルバムの一覧に戻る (Esc)": "Back to albums (Esc)",
   "検索": "Search",
   "表示": "View",
   "曲の一覧": "Song list",
@@ -1276,5 +1274,8 @@
   "消す": "Delete",
   "アルバムごとにすると、iPod にすでにあるアルバムは、スキップならアルバムごと送らず、上書きなら選んだ曲で上書きし、今回送らなかった曲を消すか確かめます。一緒に送る曲に同じアルバムの別の版 (別のフォルダ) があれば、先の版だけを送ります。同じアルバムの別の版が混ざりません。ポッドキャストとオーディオブックは曲ごとに判断します": "With “Album”, albums already on your iPod are skipped as a whole (Skip), or replaced with the songs you chose, after which ZenPod asks whether to delete the songs you didn't send (Replace). If the songs you transfer include more than one release of an album (in different folders), only the first one is transferred. Different releases of the same album don't get mixed. Podcasts and audiobooks are compared by song",
   "判断の単位がアルバムごとなので、上書きしたあとに、そのアルバムの今回送らなかった曲を消すか確かめます。": "Because Compare By is set to Album, ZenPod asks afterwards whether to delete the album's songs you didn't send this time.",
-  "次のアルバムは iPod にあったので、選んだ曲で上書きしていました。中止したので途中までで、今回送らなかった曲は消していません。": "These albums were already on your iPod and were being replaced with the songs you chose. The transfer was stopped partway, so songs you didn't send weren't deleted."
+  "次のアルバムは iPod にあったので、選んだ曲で上書きしていました。中止したので途中までで、今回送らなかった曲は消していません。": "These albums were already on your iPod and were being replaced with the songs you chose. The transfer was stopped partway, so songs you didn't send weren't deleted.",
+  "曲の一覧のアーティスト名・アルバム名を押すと、その一覧へ移る": "Click an artist or album name in the song list to go to it",
+  "戻る (⌘ [)": "Back (⌘ [)",
+  "戻る (Alt + ←)": "Back (Alt + ←)"
 }

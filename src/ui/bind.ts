@@ -41,6 +41,7 @@ import { openSortMenu, renderSortButton, setLayout } from "./sort-menu";
 import { renderFormat, renderStatus } from "./status";
 import { rowIndexAt, selectAllVisible, setAnchor } from "./table-select";
 import { pickAndTransfer } from "./transfer";
+import { goBack } from "./nav-history";
 
 export function bind() {
   // 切り替え (.seg) の背景: 選び直したら動かす。後から作られた切り替え (設定画面) にも付ける
@@ -360,7 +361,13 @@ export function bind() {
   $("layout-toggle").addEventListener("click", (e) => {
     if ((e.target as HTMLElement).closest("input")) layoutByMouse = e.detail > 0;
   });
-  $("btn-album-back").addEventListener("click", () => openAlbum(null));
+  $("btn-nav-back").addEventListener("click", goBack);
+  // マウスの「戻る」ボタン
+  document.addEventListener("mouseup", (e) => {
+    if (e.button !== 3) return;
+    e.preventDefault();
+    goBack();
+  });
   const grid = $("album-grid");
   // アルバムの一覧は見えている分だけ描くので、スクロールしたら描く範囲を直す
   grid.addEventListener("scroll", () => renderAlbumGrid(true), { passive: true });
@@ -471,6 +478,13 @@ export function bind() {
     // 設定ページでは Esc で戻る以外のショートカットを効かせない
     if (state.settingsOpen) {
       if (e.key === "Escape" && !(e.target as HTMLElement).closest(".modal") && !document.querySelector(".modal")) closeSettings();
+      return;
+    }
+    // 戻る: Alt + ← (Mac は ⌘ [)。入力欄の中・ダイアログを開いているときは使わない
+    if ((e.altKey && e.key === "ArrowLeft") || (e.metaKey && e.key === "[")) {
+      if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]") || document.querySelector(".modal")) return;
+      e.preventDefault();
+      goBack();
       return;
     }
     if ((!state.snap && !isPcView()) || (e.target as HTMLElement).closest("input, .modal")) return;

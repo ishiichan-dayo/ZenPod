@@ -13,6 +13,7 @@ import { folderName, scanPcFolder } from "./pc";
 import { orderedPlaylists } from "./playlists";
 import { renderPodSidebar } from "./podcasts";
 import { renderAll } from "./render";
+import { rememberPlace } from "./nav-history";
 
 /** ライブラリの分類ごとの表示の名前 (サイドバーと見出し) */
 // tr: 使う側で訳す
@@ -110,6 +111,7 @@ function visualItems(): string {
 export function selectView(v: string) {
   // プレイリストの並び替え中は、保存かキャンセルで終えるまでほかを開かない
   if (state.view === v || state.reorder) return;
+  rememberPlace();
   state.view = v;
   if (isVisualView()) onVisualViewSelected();
   pod.selected.clear();

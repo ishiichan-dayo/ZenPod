@@ -164,6 +164,9 @@ export async function openSettings() {
       <div class="check-hint">${esc(navigator.userAgent.includes("Mac") ? tr("⌘ + / ⌘ − / ⌘ 0 でも変えられます") : tr("Ctrl + / Ctrl − / Ctrl 0 でも変えられます"))}</div>
     </div>
     <div class="set-card">
+      ${check("trackLinks", tr("曲の一覧のアーティスト名・アルバム名を押すと、その一覧へ移る"))}
+    </div>
+    <div class="set-card">
       <div class="set-title">${esc(tr("アップデート"))}</div>
       <div class="field-row set-item set-update-row">
         <span class="muted">${esc(tr("バージョン {a}", { a: appVersion }))}</span>

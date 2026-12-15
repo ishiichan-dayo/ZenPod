@@ -78,7 +78,22 @@ function stripAlbumArtist(artist: string, aa: string): string {
   for (let i = 0; i < artist.length; ) {
     const end = matchAlbumArtist(artist, i, trimmed, lower);
     if (end !== null) {
-      i = end;
+      // Prefer dropping the separator before the album artist, preserving the one after it
+      // (e.g. "Guest One, Album Artist & Guest Two" → "Guest One & Guest Two").
+      const trimmedOut = out.trimEnd();
+      const last = trimmedOut.slice(-1);
+      if (isSeparator(last)) {
+        out = trimmedOut.slice(0, -1).trimEnd();
+        i = end;
+        continue;
+      }
+      let next = end;
+      while (next < artist.length && /\s/.test(artist[next])) next++;
+      if (next < artist.length && isSeparator(artist[next])) {
+        next++;
+        while (next < artist.length && /\s/.test(artist[next])) next++;
+      }
+      i = next;
       continue;
     }
     const ch = String.fromCodePoint(artist.codePointAt(i)!);

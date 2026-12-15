@@ -265,19 +265,14 @@ pub fn convert_album_artist(info: &mut MediaInfo) -> AlbumArtistConversion {
 
     let parsed = parse_artist(&original_artist, &aa);
     let mut new_feats = Vec::new();
-    for name in parsed.base.into_iter().chain(parsed.feat) {
-        add_unique(&mut new_feats, name, Some(&aa));
+    for token in parsed.base.into_iter().chain(parsed.feat) {
+        add_token_unique(&mut new_feats, token, Some(&aa));
     }
     let mut title_changed = false;
     if !new_feats.is_empty() {
         let title = info.title.clone().unwrap_or_default();
-        let (main, existing) = parse_title_feat(&title);
-        let mut feats = Vec::new();
-        for name in existing.into_iter().chain(new_feats) {
-            add_unique(&mut feats, name, None);
-        }
-        let new_title = format!("{} (feat. {})", main, feats.join(", "));
-        if new_title != title {
+        let (new_title, changed) = merge_title_feats(&title, new_feats);
+        if changed && new_title != title {
             info.title = Some(new_title);
             info.title_tagged = true;
             title_changed = true;
@@ -364,15 +359,74 @@ fn parse_artist(artist: &str, aa: &str) -> ParsedArtist {
     } else {
         feat_chunks.push(clean_feat_piece(&rest[pos..]));
     }
-    ParsedArtist {
-        base: base_chunks.iter().flat_map(|c| split_separators(c)).collect(),
-        feat: feat_chunks.iter().flat_map(|c| split_separators(c)).collect(),
+    let base: Vec<ArtistToken> = base_chunks.iter().flat_map(|c| split_separator_tokens(c)).collect();
+    let mut feat: Vec<ArtistToken> = feat_chunks.iter().flat_map(|c| split_separator_tokens(c)).collect();
+    if !base.is_empty()
+        && let Some(first_feat) = feat.first_mut()
+        && first_feat.sep_before.trim().is_empty()
+    {
+        first_feat.sep_before = ", ".to_string();
     }
+    ParsedArtist { base, feat }
+}
+
+#[derive(Clone)]
+struct ArtistToken {
+    name: String,
+    /// この名前の前の区切り (元の表記のまま。最初の名前は空)
+    sep_before: String,
 }
 
 struct ParsedArtist {
-    base: Vec<String>,
-    feat: Vec<String>,
+    base: Vec<ArtistToken>,
+    feat: Vec<ArtistToken>,
+}
+
+/// 曲名に feat を足す。既にある feat の区切り・括弧・大文字小文字は変えず、足りない名前だけを後ろに足す
+fn merge_title_feats(title: &str, new_feats: Vec<ArtistToken>) -> (String, bool) {
+    let Some((_, marker_end)) = find_feat_marker(title, 0) else {
+        let out = format!("{} (feat. {})", title, join_tokens(&new_feats));
+        return (out.clone(), out != title);
+    };
+    let existing: Vec<String> = parse_title_feat(title).1.iter().map(|n| clean_name(n).to_lowercase()).collect();
+    let mut additions: Vec<ArtistToken> = Vec::new();
+    for token in new_feats {
+        let key = token.name.to_lowercase();
+        if existing.contains(&key) || additions.iter().any(|x| x.name.to_lowercase() == key) {
+            continue;
+        }
+        add_token_unique(&mut additions, token, None);
+    }
+    if additions.is_empty() {
+        return (title.to_string(), false);
+    }
+    // feat の後ろの閉じ括弧があればその手前、無ければ曲名の末尾に足す
+    let mut insert = title.len();
+    for (i, ch) in title[marker_end..].char_indices() {
+        if matches!(ch, ')' | ']' | '）' | '］') {
+            insert = marker_end + i;
+            break;
+        }
+    }
+    let prefix = title[..insert].trim_end();
+    let suffix = &title[insert..];
+    let out = format!("{prefix}, {}{suffix}", join_tokens(&additions));
+    (out.clone(), out != title)
+}
+
+fn join_tokens(tokens: &[ArtistToken]) -> String {
+    let mut out = String::new();
+    for (i, token) in tokens.iter().enumerate() {
+        if i > 0 {
+            if token.sep_before.trim().is_empty() {
+                out.push_str(", ");
+            } else {
+                out.push_str(&token.sep_before);
+            }
+        }
+        out.push_str(&token.name);
+    }
+    out
 }
 
 /// `artist` の中の `aa` を、前後が区切り・feat の印・文字列の端のときだけ 1 つの名前として取り除く。
@@ -387,7 +441,45 @@ fn strip_album_artist(artist: &str, aa: &str) -> String {
     let mut i = 0;
     while i < artist.len() {
         if let Some(end) = match_album_artist(artist, i, aa) {
-            i = end;
+            // 前に区切りがあれば、そちらを 1 つ消して後ろの区切りを残す
+            // (例: 「Guest One, Album Artist & Guest Two」→「Guest One & Guest Two」)
+            let trimmed = out.trim_end();
+            let has_left_sep = trimmed.chars().next_back().is_some_and(is_separator);
+            if has_left_sep {
+                let mut cut = trimmed.len() - trimmed.chars().next_back().map(char::len_utf8).unwrap_or(0);
+                while let Some(ch) = out[..cut].chars().next_back() {
+                    if ch.is_whitespace() {
+                        cut -= ch.len_utf8();
+                    } else {
+                        break;
+                    }
+                }
+                out.truncate(cut);
+                i = end;
+                continue;
+            }
+            let mut next = end;
+            // 前に区切りが無ければ、後ろの空白と区切りを消す
+            while let Some(ch) = artist[next..].chars().next() {
+                if ch.is_whitespace() {
+                    next += ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            if let Some(ch) = artist[next..].chars().next()
+                && is_separator(ch)
+            {
+                next += ch.len_utf8();
+                while let Some(ch) = artist[next..].chars().next() {
+                    if ch.is_whitespace() {
+                        next += ch.len_utf8();
+                    } else {
+                        break;
+                    }
+                }
+            }
+            i = next;
             continue;
         }
         let Some(ch) = artist[i..].chars().next() else { break };
@@ -510,6 +602,41 @@ fn split_separators(s: &str) -> Vec<String> {
     out
 }
 
+/// 区切りで分けた名前と、その前の区切りの表記 (元の「&」「;」「, 」などをそのまま残す)
+fn split_separator_tokens(s: &str) -> Vec<ArtistToken> {
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut start = 0usize;
+    for (i, c) in s.char_indices() {
+        if is_separator(c) {
+            push_span(s, start, i, &mut spans);
+            start = i + c.len_utf8();
+        }
+    }
+    push_span(s, start, s.len(), &mut spans);
+    let mut out: Vec<ArtistToken> = Vec::new();
+    let mut prev_end: Option<usize> = None;
+    for (a, b) in spans {
+        let name = clean_name(&s[a..b]);
+        if name.is_empty() {
+            continue;
+        }
+        let sep_before = prev_end.map(|pe| s[pe..a].to_string()).unwrap_or_default();
+        prev_end = Some(b);
+        out.push(ArtistToken { name, sep_before });
+    }
+    out
+}
+
+fn push_span(s: &str, start: usize, end: usize, out: &mut Vec<(usize, usize)>) {
+    let raw = &s[start..end];
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let a = start + (raw.len() - raw.trim_start().len());
+    out.push((a, a + trimmed.len()));
+}
+
 fn clean_name(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -521,19 +648,23 @@ fn push_name(out: &mut Vec<String>, s: &str) {
     }
 }
 
-fn add_unique(out: &mut Vec<String>, name: String, skip: Option<&str>) {
-    let n = clean_name(&name);
-    if n.is_empty() {
+fn add_token_unique(out: &mut Vec<ArtistToken>, token: ArtistToken, skip: Option<&str>) {
+    let name = clean_name(&token.name);
+    if name.is_empty() {
         return;
     }
-    let key = n.to_lowercase();
+    let key = name.to_lowercase();
     if skip.is_some_and(|s| clean_name(s).to_lowercase() == key) {
         return;
     }
-    if out.iter().any(|x| x.to_lowercase() == key) {
+    if out.iter().any(|x| x.name.to_lowercase() == key) {
         return;
     }
-    out.push(n);
+    let mut token = ArtistToken { name, sep_before: token.sep_before };
+    if out.is_empty() {
+        token.sep_before.clear();
+    }
+    out.push(token);
 }
 
 /// エラーの文に原因 (source) の連なりを付ける。lofty の外側の文は「failed to parse Mp4 file」だけで、

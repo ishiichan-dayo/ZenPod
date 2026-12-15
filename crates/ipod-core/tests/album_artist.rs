@@ -154,33 +154,42 @@ fn album_artist_feat_heuristics() {
     };
     let cases = [
         // 区切りのゆれ
-        ("Song", "ABC, DEF", "Album Artist", "Song (feat. ABC, DEF)"),
-        ("Song", "ABC; DEF", "Album Artist", "Song (feat. ABC, DEF)"),
-        ("Song", "ABC & DEF", "Album Artist", "Song (feat. ABC, DEF)"),
+        ("Song", "Artist A, Artist B", "Album Artist", "Song (feat. Artist A, Artist B)"),
+        ("Song", "Artist A; Artist B", "Album Artist", "Song (feat. Artist A; Artist B)"),
+        ("Song", "Artist A & Artist B", "Album Artist", "Song (feat. Artist A & Artist B)"),
         // feat の書き方のゆれ (アルバムアーティストと同じ名前は feat から除く)
-        ("Song", "ABC feat. DEF", "ABC", "Song (feat. DEF)"),
-        ("Song", "ABC ft. DEF", "ABC", "Song (feat. DEF)"),
-        ("Song", "ABC featuring DEF", "ABC", "Song (feat. DEF)"),
-        ("Song", "ABC avec DEF", "ABC", "Song (feat. DEF)"),
-        ("Day One", "Band Leader feat. Guest One & Guest Two", "Band Leader", "Day One (feat. Guest One, Guest Two)"),
+        ("Song", "Artist A feat. Artist B", "Artist A", "Song (feat. Artist B)"),
+        ("Song", "Artist A ft. Artist B", "Artist A", "Song (feat. Artist B)"),
+        ("Song", "Artist A featuring Artist B", "Artist A", "Song (feat. Artist B)"),
+        ("Song", "Artist A avec Artist B", "Artist A", "Song (feat. Artist B)"),
+        ("Day One", "Band Leader feat. Guest One & Guest Two", "Band Leader", "Day One (feat. Guest One & Guest Two)"),
         // 曲名に既に feat があれば足して重複を除く
-        ("Song (feat. DEF)", "ABC, DEF, GHI", "ABC", "Song (feat. DEF, GHI)"),
-        ("Song [ft. DEF]", "GHI", "Album", "Song (feat. DEF, GHI)"),
+        ("Song (feat. Artist B)", "Artist A, Artist B, Artist C", "Artist A", "Song (feat. Artist B, Artist C)"),
+        ("Song [ft. Artist B]", "Artist C", "Album", "Song [ft. Artist B, Artist C]"),
         // 大文字小文字が違うだけの重複も除く
-        ("Song (feat. def)", "DEF", "Album", "Song (feat. def)"),
+        ("Song (feat. artist b)", "Artist B", "Album", "Song (feat. artist b)"),
+        // 曲名に既にある feat の区切り・括弧は書き換えない
+        ("Day One (feat. Guest One & Guest Two)", "Band Leader feat. Guest One & Guest Two", "Band Leader", "Day One (feat. Guest One & Guest Two)"),
+        (
+            "Day One (feat. Guest One & Guest Two)",
+            "Band Leader feat. Guest One & Guest Two & Guest Three",
+            "Band Leader",
+            "Day One (feat. Guest One & Guest Two, Guest Three)",
+        ),
         // アルバムアーティストが一覧の真ん中にあっても取り除く
-        ("Song", "ABC, Album, DEF", "Album", "Song (feat. ABC, DEF)"),
-        ("Song", "ABC; Album; DEF", "Album", "Song (feat. ABC, DEF)"),
-        ("Song", "ABC & Album & DEF", "Album", "Song (feat. ABC, DEF)"),
-        ("Song", "ABC / Album / DEF", "Album", "Song (feat. ABC, DEF)"),
-        ("Song", "ABC feat. Album, DEF", "Album", "Song (feat. ABC, DEF)"),
+        ("Song", "Artist A, Album, Artist B", "Album", "Song (feat. Artist A, Artist B)"),
+        ("Song", "Artist A; Album; Artist B", "Album", "Song (feat. Artist A; Artist B)"),
+        ("Song", "Artist A & Album & Artist B", "Album", "Song (feat. Artist A & Artist B)"),
+        ("Song", "Artist A / Album / Artist B", "Album", "Song (feat. Artist A / Artist B)"),
+        ("Song", "Guest One, Album Artist & Guest Two", "Album Artist", "Song (feat. Guest One & Guest Two)"),
+        ("Song", "Artist A feat. Album, Artist B", "Album", "Song (feat. Artist A, Artist B)"),
         // アルバムアーティストの & は 1 つの名前として扱う (一覧の真ん中でも)
         ("Song", "Singer & Partner & Guest Artist", "Singer & Partner", "Song (feat. Guest Artist)"),
-        ("Song", "ABC & Singer & Partner & DEF", "Singer & Partner", "Song (feat. ABC, DEF)"),
+        ("Song", "Artist A & Singer & Partner & Artist B", "Singer & Partner", "Song (feat. Artist A & Artist B)"),
         ("Song", "Singer & Partner feat. Guest Artist", "Singer & Partner", "Song (feat. Guest Artist)"),
         ("Song", "Artist One, Artist Two & Artist Three, Guest Artist", "Artist One, Artist Two & Artist Three", "Song (feat. Guest Artist)"),
         // 元のアーティストがアルバムアーティストだけなら feat は付けない
-        ("Song", "ABC", "ABC", "Song"),
+        ("Song", "Artist A", "Artist A", "Song"),
         ("Song", "Singer & Partner", "Singer & Partner", "Song"),
         // アルバムアーティストが無い・元のアーティストが無い
         ("Song", "", "Album Artist", "Song"),
@@ -189,7 +198,7 @@ fn album_artist_feat_heuristics() {
         let info = convert(title, artist, aa);
         assert_eq!(info.title.as_deref(), Some(want), "{title} / {artist} / {aa}");
     }
-    let mut info = MediaInfo { title: Some("Song".into()), artist: Some("ABC".into()), ..Default::default() };
+    let mut info = MediaInfo { title: Some("Song".into()), artist: Some("Artist A".into()), ..Default::default() };
     assert!(!media::album_artist_to_artist(&mut info));
-    assert_eq!((info.title.as_deref(), info.artist.as_deref()), (Some("Song"), Some("ABC")));
+    assert_eq!((info.title.as_deref(), info.artist.as_deref()), (Some("Song"), Some("Artist A")));
 }

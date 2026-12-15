@@ -249,8 +249,9 @@ pub struct AlbumArtistConversion {
 /// アーティストとして表示できないため)。
 ///
 /// 元のアーティストがアルバムアーティストと違う場合は、失われるアーティスト名を曲名の末尾に
-/// ` (feat. ...)` として残す。元のアーティストの区切り (カンマ・セミコロン・&・feat./ft./avec など) は
-/// よく使われる形をまとめて扱う。曲名に既に feat があればまとめて重複を除く。
+/// ` (feat. ...)` として残す。元のアーティストの区切り (カンマ・セミコロン・&・スラッシュ・feat./ft./avec など) は
+/// よく使われる形をまとめて扱う。アルバムアーティストの名前が一覧の先頭・真ん中・末尾のどこにあっても、
+/// 1 つの塊として取り除く。曲名に既に feat があればまとめて重複を除く。
 /// アルバムアーティスト名に `&` が含まれていても、アルバムアーティスト全体を 1 つの名前として扱う
 pub fn convert_album_artist(info: &mut MediaInfo) -> AlbumArtistConversion {
     let Some(aa) = info.album_artist.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
@@ -304,6 +305,17 @@ pub fn write_album_artist_as_artist(path: &Path, info: &MediaInfo, title_changed
             ..Default::default()
         },
     )
+}
+
+/// 曲名の照合用の形。feat の区切り (「feat. A & B」と「feat. A, B」など) と括弧の違いをそろえる
+/// (「On iPod」と重複の判定で、区切りの書き方が違うだけの同じ曲を同じと見る)
+pub(crate) fn title_match_key(title: &str) -> String {
+    let (main, feats) = parse_title_feat(title);
+    if feats.is_empty() {
+        title.to_string()
+    } else {
+        format!("{} (feat. {})", main, feats.join(", "))
+    }
 }
 
 /// 曲名の末尾の feat を切り分ける: (feat を除いた曲名, feat のアーティストの一覧)。無ければ曲名はそのまま
@@ -409,7 +421,7 @@ fn match_album_artist(s: &str, at: usize, aa: &str) -> Option<usize> {
 }
 
 fn is_separator(c: char) -> bool {
-    matches!(c, ',' | ';' | '&' | '、' | '，' | '；' | '＆')
+    matches!(c, ',' | ';' | '&' | '/' | '×' | '|' | '、' | '，' | '；' | '＆' | '／' | '・')
 }
 
 const FEAT_MARKERS: &[&str] = &["featuring", "feat.", "feat", "ft.", "ft", "avec"];

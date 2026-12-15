@@ -90,6 +90,48 @@ fn converts_album_artist_to_artist_on_transfer() {
         };
         assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Track Artist", "Album Artist"), "{mode:?}");
         assert_eq!(track.title, "Song", "{mode:?}");
+
+        // 変換しないで入れた古い曲 (元のタグのまま) も、変換する設定で送り直すと重複と分かる
+        let mut conv_opts = AddOptions { auto_reading: false, artwork: false, album_artist_to_artist: true, ..Default::default() };
+        conv_opts.skip_duplicates = true;
+        let again = lib.add_file(&src, None, &conv_opts).unwrap();
+        assert!(matches!(again, AddOutcome::Duplicate { .. }), "legacy tags ({mode:?})");
+
+        // 既存の iPod にある曲名が「feat. A & B」で、変換後の曲名が「feat. A, B」でも同じ曲と分かる
+        let root = base.join(format!("amp-{rockbox}"));
+        fake_ipod(&root, rockbox);
+        let mut lib = Library::open(&root, mode, None).unwrap();
+        let old = base.join(format!("old-{rockbox}.mp3"));
+        std::fs::copy(fixture("plain.mp3"), &old).unwrap();
+        media::write_tags(
+            &old,
+            &TagEdit {
+                title: Some("Day One (feat. Guest One & Guest Two)".into()),
+                artist: Some("Band Leader".into()),
+                album: Some("Album".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let plain = AddOptions { auto_reading: false, artwork: false, ..Default::default() };
+        let AddOutcome::Added { .. } = lib.add_file(&old, None, &plain).unwrap() else {
+            panic!("added old ({mode:?})");
+        };
+        let fresh = base.join(format!("fresh-{rockbox}.mp3"));
+        std::fs::copy(fixture("plain.mp3"), &fresh).unwrap();
+        media::write_tags(
+            &fresh,
+            &TagEdit {
+                title: Some("Day One".into()),
+                artist: Some("Band Leader feat. Guest One & Guest Two".into()),
+                album: Some("Album".into()),
+                album_artist: Some("Band Leader".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let dup = lib.add_file(&fresh, None, &conv_opts).unwrap();
+        assert!(matches!(dup, AddOutcome::Duplicate { .. }), "feat separator ({mode:?})");
     }
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -120,18 +162,26 @@ fn album_artist_feat_heuristics() {
         ("Song", "ABC ft. DEF", "ABC", "Song (feat. DEF)"),
         ("Song", "ABC featuring DEF", "ABC", "Song (feat. DEF)"),
         ("Song", "ABC avec DEF", "ABC", "Song (feat. DEF)"),
+        ("Day One", "Band Leader feat. Guest One & Guest Two", "Band Leader", "Day One (feat. Guest One, Guest Two)"),
         // 曲名に既に feat があれば足して重複を除く
         ("Song (feat. DEF)", "ABC, DEF, GHI", "ABC", "Song (feat. DEF, GHI)"),
         ("Song [ft. DEF]", "GHI", "Album", "Song (feat. DEF, GHI)"),
         // 大文字小文字が違うだけの重複も除く
         ("Song (feat. def)", "DEF", "Album", "Song (feat. def)"),
-        // アルバムアーティストの & は 1 つの名前として扱う
-        ("Song", "Simon & Garfunkel & Art Garfunkel", "Simon & Garfunkel", "Song (feat. Art Garfunkel)"),
-        ("Song", "Simon & Garfunkel feat. Guest", "Simon & Garfunkel", "Song (feat. Guest)"),
-        ("Song", "Earth, Wind & Fire, Guest", "Earth, Wind & Fire", "Song (feat. Guest)"),
+        // アルバムアーティストが一覧の真ん中にあっても取り除く
+        ("Song", "ABC, Album, DEF", "Album", "Song (feat. ABC, DEF)"),
+        ("Song", "ABC; Album; DEF", "Album", "Song (feat. ABC, DEF)"),
+        ("Song", "ABC & Album & DEF", "Album", "Song (feat. ABC, DEF)"),
+        ("Song", "ABC / Album / DEF", "Album", "Song (feat. ABC, DEF)"),
+        ("Song", "ABC feat. Album, DEF", "Album", "Song (feat. ABC, DEF)"),
+        // アルバムアーティストの & は 1 つの名前として扱う (一覧の真ん中でも)
+        ("Song", "Singer & Partner & Guest Artist", "Singer & Partner", "Song (feat. Guest Artist)"),
+        ("Song", "ABC & Singer & Partner & DEF", "Singer & Partner", "Song (feat. ABC, DEF)"),
+        ("Song", "Singer & Partner feat. Guest Artist", "Singer & Partner", "Song (feat. Guest Artist)"),
+        ("Song", "Artist One, Artist Two & Artist Three, Guest Artist", "Artist One, Artist Two & Artist Three", "Song (feat. Guest Artist)"),
         // 元のアーティストがアルバムアーティストだけなら feat は付けない
         ("Song", "ABC", "ABC", "Song"),
-        ("Song", "Simon & Garfunkel", "Simon & Garfunkel", "Song"),
+        ("Song", "Singer & Partner", "Singer & Partner", "Song"),
         // アルバムアーティストが無い・元のアーティストが無い
         ("Song", "", "Album Artist", "Song"),
     ];

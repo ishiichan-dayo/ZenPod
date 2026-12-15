@@ -2,6 +2,7 @@
 
 import { state } from "./state";
 import type { MediaKind, Playlist, Snapshot, Track } from "../domain/types";
+import { convertAlbumArtistTags, titleMatchKey } from "../domain/album-artist";
 import { getStored } from "../infra/prefs";
 
 /** サイドバーのライブラリの、分類ごとの表示 (iPod の曲のうちその分類のもの)。"library" は「すべて」(全曲) */
@@ -95,7 +96,9 @@ let onIpodCache: { snap: Snapshot | null; fn: (t: Track) => boolean } | null = n
 export function onIpodIndex(): (t: Track) => boolean {
   if (onIpodCache?.snap === state.snap) return onIpodCache.fn;
   const norm = (x: string) => x.trim().toLowerCase();
-  const key = (t: Track) => `${norm(t.title)}\u0000${norm(t.artist)}\u0000${norm(t.album)}`;
+  const keyOf = (title: string, artist: string, album: string) =>
+    `${norm(titleMatchKey(title))}\u0000${norm(artist)}\u0000${norm(album)}`;
+  const key = (t: Track) => keyOf(t.title, t.artist, t.album);
   const byKey = new Map<string, Track[]>();
   for (const t of state.snap?.tracks ?? []) {
     const k = key(t);
@@ -110,8 +113,17 @@ export function onIpodIndex(): (t: Track) => boolean {
   const fn = (t: Track) => {
     let v = memo.get(t);
     if (v === undefined) {
-      v = (byKey.get(key(t)) ?? []).some(
-        (x) => Math.abs(x.durationMs - t.durationMs) < 2000 && sameNr(x.discNr, t.discNr) && sameNr(x.trackNr, t.trackNr),
+      // 元のタグの曲と、アルバムアーティストをアーティストに変換した後のタグの曲のどちらが iPod にあっても「On iPod」にする
+      const keys = [key(t)];
+      const converted = convertAlbumArtistTags(t.title, t.artist, t.albumArtist);
+      if (converted) {
+        const k = keyOf(converted.title, converted.artist, t.album);
+        if (!keys.includes(k)) keys.push(k);
+      }
+      v = keys.some((k) =>
+        (byKey.get(k) ?? []).some(
+          (x) => Math.abs(x.durationMs - t.durationMs) < 2000 && sameNr(x.discNr, t.discNr) && sameNr(x.trackNr, t.trackNr),
+        ),
       );
       memo.set(t, v);
     }

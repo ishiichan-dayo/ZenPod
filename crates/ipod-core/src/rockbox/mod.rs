@@ -24,7 +24,7 @@ use crate::device::{self, DeviceInfo};
 use crate::dirlist::Kind;
 use crate::domain::audio::{Format, MediaKind};
 use crate::domain::playlist::{PlaylistView, SmartPreview};
-use crate::domain::track::{dup_key, same_number, AddOptions, AddOutcome, TagEdit, TrackTagEdit, TrackView};
+use crate::domain::track::{dup_key, same_number, AddOptions, AddOutcome, DupKey, TagEdit, TrackTagEdit, TrackView};
 use crate::error::{Error, Result};
 use crate::media::{self, convert, cover, preconvert};
 use crate::pc::folder::{self as pcfolder, PcTrack};
@@ -1204,11 +1204,14 @@ impl RockboxLib {
 
     /// 同じ曲 (Rockbox にあれば (ID, 曲名))。曲名・アーティスト・アルバムが同じで、長さの差が 2 秒未満、
     /// 番号がどちらにもあれば同じ (iPod OS と同じ)。重複を調べない設定なら None
-    fn duplicate_for(&mut self, info: &media::MediaInfo, opts: &AddOptions) -> Option<(u64, String)> {
+    fn duplicate_for(&mut self, info: &media::MediaInfo, opts: &AddOptions, alt_key: Option<DupKey>) -> Option<(u64, String)> {
         if !(opts.skip_duplicates || opts.replace_duplicates) {
             return None;
         }
-        let key = dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref());
+        let mut keys = vec![dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref())];
+        if let Some(k) = alt_key && !keys.contains(&k) {
+            keys.push(k);
+        }
         let tracks = &self.tracks;
         let index = self.dup_index.get_or_insert_with(|| {
             let mut m: DupIndex = HashMap::new();
@@ -1218,13 +1221,16 @@ impl RockboxLib {
             }
             m
         });
-        index
-            .get(&key)
-            .and_then(|v| {
+        for key in keys {
+            let Some(found) = index.get(&key).and_then(|v| {
                 v.iter()
                     .find(|(_, d, nr, _)| d.abs_diff(info.duration_ms) < 2000 && same_number(*nr, (info.disc_nr, info.track_nr)))
-            })
-            .map(|(id, _, _, title)| (*id, title.clone()))
+            }) else {
+                continue;
+            };
+            return Some((found.0, found.3.clone()));
+        }
+        None
     }
 
     /// 変換先。Rockbox はたいていの形式を再生できるので、変換するのは「変換して転送」の曲と、再生できない形式だけ。
@@ -1248,19 +1254,21 @@ impl RockboxLib {
     /// `duplicate_id` と同じ。転送の設定 (`opts`) も重複の判定に使う (アルバムアーティストをアーティストに変換するとき)
     pub fn duplicate_id_with(&mut self, src: &Path, opts: &AddOptions) -> Option<u64> {
         let mut info = media::read_info(src).ok()?;
+        let alt = dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref());
         if opts.album_artist_to_artist {
             media::album_artist_to_artist(&mut info);
         }
-        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..opts.clone() }).map(|(id, _)| id)
+        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..opts.clone() }, Some(alt)).map(|(id, _)| id)
     }
 
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
     pub fn conversion_plan(&mut self, src: &Path, opts: &AddOptions) -> Result<Option<preconvert::ConversionPlan>> {
         let mut info = media::read_info(src)?;
+        let alt = dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref());
         if opts.album_artist_to_artist {
             media::album_artist_to_artist(&mut info);
         }
-        if self.duplicate_for(&info, opts).is_some() && !opts.replace_duplicates {
+        if self.duplicate_for(&info, opts, Some(alt)).is_some() && !opts.replace_duplicates {
             return Ok(None);
         }
         Ok(Self::conversion_target(src, &info, opts)
@@ -1276,13 +1284,14 @@ impl RockboxLib {
         pre: Option<&preconvert::Preconverted>,
     ) -> Result<AddOutcome> {
         let mut info = media::read_info(src)?;
+        let alt = dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref());
         let conversion = if opts.album_artist_to_artist {
             media::convert_album_artist(&mut info)
         } else {
             Default::default()
         };
         let convert_album_artist = conversion.converted;
-        let dup = self.duplicate_for(&info, opts);
+        let dup = self.duplicate_for(&info, opts, Some(alt));
         if let Some((id, title)) = &dup
             && !opts.replace_duplicates
         {

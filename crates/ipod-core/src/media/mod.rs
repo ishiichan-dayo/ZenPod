@@ -319,7 +319,7 @@ fn parse_title_feat(title: &str) -> (String, Vec<String>) {
     let mut first = true;
     let mut main = title.to_string();
     let mut chunks = Vec::new();
-    while let Some((start, end)) = find_feat_marker(title, pos) {
+    while let Some((start, end)) = find_feat_marker(title, pos, WeakMode::Brackets) {
         if first {
             main = clean_base(&title[..start]);
             first = false;
@@ -345,7 +345,7 @@ fn parse_artist(artist: &str, aa: &str) -> ParsedArtist {
     let mut feat_chunks = Vec::new();
     let mut pos = 0;
     let mut first = true;
-    while let Some((start, end)) = find_feat_marker(&rest, pos) {
+    while let Some((start, end)) = find_feat_marker(&rest, pos, WeakMode::Any) {
         if first {
             base_chunks.push(clean_base(&rest[..start]));
             first = false;
@@ -384,7 +384,7 @@ struct ParsedArtist {
 
 /// 曲名に feat を足す。既にある feat の区切り・括弧・大文字小文字は変えず、足りない名前だけを後ろに足す
 fn merge_title_feats(title: &str, new_feats: Vec<ArtistToken>) -> (String, bool) {
-    let Some((_, marker_end)) = find_feat_marker(title, 0) else {
+    let Some((_, marker_end)) = find_feat_marker(title, 0, WeakMode::Brackets) else {
         let out = format!("{} (feat. {})", title, join_tokens(&new_feats));
         return (out.clone(), out != title);
     };
@@ -444,17 +444,8 @@ fn strip_album_artist(artist: &str, aa: &str) -> String {
             // 前に区切りがあれば、そちらを 1 つ消して後ろの区切りを残す
             // (例: 「Guest One, Album Artist & Guest Two」→「Guest One & Guest Two」)
             let trimmed = out.trim_end();
-            let has_left_sep = trimmed.chars().next_back().is_some_and(is_separator);
-            if has_left_sep {
-                let mut cut = trimmed.len() - trimmed.chars().next_back().map(char::len_utf8).unwrap_or(0);
-                while let Some(ch) = out[..cut].chars().next_back() {
-                    if ch.is_whitespace() {
-                        cut -= ch.len_utf8();
-                    } else {
-                        break;
-                    }
-                }
-                out.truncate(cut);
+            if ends_with_separator(trimmed) {
+                pop_trailing_separator(&mut out);
                 i = end;
                 continue;
             }
@@ -471,12 +462,14 @@ fn strip_album_artist(artist: &str, aa: &str) -> String {
                 && is_separator(ch)
             {
                 next += ch.len_utf8();
-                while let Some(ch) = artist[next..].chars().next() {
-                    if ch.is_whitespace() {
-                        next += ch.len_utf8();
-                    } else {
-                        break;
-                    }
+            } else if let Some(end) = skip_separator_word(artist, next) {
+                next = end;
+            }
+            while let Some(ch) = artist[next..].chars().next() {
+                if ch.is_whitespace() {
+                    next += ch.len_utf8();
+                } else {
+                    break;
                 }
             }
             i = next;
@@ -496,7 +489,7 @@ fn match_album_artist(s: &str, at: usize, aa: &str) -> Option<usize> {
     }
     let left = s[..at].trim_end();
     let left_ok = left.is_empty()
-        || left.chars().next_back().is_some_and(is_separator)
+        || ends_with_separator(left)
         || ends_with_feat_marker(left)
         || left.ends_with('(')
         || left.ends_with('[');
@@ -505,7 +498,7 @@ fn match_album_artist(s: &str, at: usize, aa: &str) -> Option<usize> {
     }
     let right = s[end..].trim_start();
     let right_ok = right.is_empty()
-        || right.chars().next().is_some_and(is_separator)
+        || starts_with_separator(right)
         || starts_with_feat_marker(right)
         || right.starts_with(')')
         || right.starts_with(']');
@@ -513,54 +506,234 @@ fn match_album_artist(s: &str, at: usize, aa: &str) -> Option<usize> {
 }
 
 fn is_separator(c: char) -> bool {
-    matches!(c, ',' | ';' | '&' | '/' | '×' | '|' | '、' | '，' | '；' | '＆' | '／' | '・')
+    matches!(c, ',' | ';' | '&' | '/' | '×' | '|' | '、' | '，' | '；' | '＆' | '／' | '・' | '与' | '與')
 }
 
-const FEAT_MARKERS: &[&str] = &["featuring", "feat.", "feat", "ft.", "ft", "avec"];
+/// 語で書く区切り (前後に空白があるときだけ区切りとして扱う)
+const WORD_SEPARATORS: &[&str] = &["and", "und", "och", "og", "et", "y", "e"];
 
-fn starts_with_feat_marker(s: &str) -> bool {
-    FEAT_MARKERS.iter().any(|m| {
-        s.len() >= m.len()
-            && s.as_bytes()[..m.len()].eq_ignore_ascii_case(m.as_bytes())
-            && marker_after_ok(s, m.len(), m.ends_with('.'))
-    })
-}
+/// 言語を問わず使われる feat の印 (feat./ft./featuring、各国語の決まった言い回し)
+const STRONG_FEAT_MARKERS: &[&str] = &[
+    "en collaboration avec",
+    "con la colaboración de",
+    "con la colaboracion de",
+    "con la participación de",
+    "con la participacion de",
+    "com a participação de",
+    "com a participacao de",
+    "com participação de",
+    "com participacao de",
+    "em parceria com",
+    "im duett mit",
+    "en duo avec",
+    "en featuring",
+    "de la mano de",
+    "junto con",
+    "junto a",
+    "insieme a",
+    "совместно с",
+    "при участии",
+    "с участием",
+    "featuring",
+    "feat.",
+    "feat",
+    "ft.",
+    "ft",
+    "フィーチャリング",
+    "フューチャリング",
+    "フィーチャー",
+    "피처링",
+    "피쳐링",
+    "F/",
+    "avec",
+];
 
-fn ends_with_feat_marker(s: &str) -> bool {
-    FEAT_MARKERS.iter().any(|m| {
-        s.len() >= m.len()
-            && s.as_bytes()[s.len() - m.len()..].eq_ignore_ascii_case(m.as_bytes())
-            && marker_before_ok(s, s.len() - m.len())
-    })
-}
+/// 短い前置詞など、曲名の中では普通の単語にもなるもの。曲名では括弧の中だけ拾う
+const WEAK_FEAT_MARKERS: &[&str] = &["with", "con", "com", "mit", "med", "met"];
 
-fn marker_before_ok(s: &str, at: usize) -> bool {
-    at == 0 || !s[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric())
-}
-
-fn marker_after_ok(s: &str, end: usize, dotted: bool) -> bool {
-    dotted || end >= s.len() || !s[end..].chars().next().is_some_and(|c| c.is_alphanumeric())
-}
-
-fn find_feat_marker(s: &str, from: usize) -> Option<(usize, usize)> {
-    for (i, _) in s.char_indices() {
-        if i < from || !marker_before_ok(s, i) {
+fn word_separator_end(s: &str, at: usize) -> Option<usize> {
+    if at == 0 || !s[..at].chars().next_back().is_some_and(char::is_whitespace) {
+        return None;
+    }
+    for w in WORD_SEPARATORS {
+        let end = at + w.len();
+        if end > s.len() {
             continue;
         }
-        for m in FEAT_MARKERS {
-            let end = i + m.len();
-            if end > s.len() {
-                continue;
-            }
-            let Some(slice) = s.get(i..end) else { continue };
-            if slice.eq_ignore_ascii_case(m) && marker_after_ok(s, end, m.ends_with('.')) {
-                return Some((i, end));
-            }
+        let Some(slice) = s.get(at..end) else { continue };
+        if slice.eq_ignore_ascii_case(w) && s[end..].chars().next().is_some_and(char::is_whitespace) {
+            return Some(end);
         }
     }
     None
 }
 
+fn separator_end_at(s: &str, at: usize) -> Option<usize> {
+    let ch = s[at..].chars().next()?;
+    if is_separator(ch) {
+        return Some(at + ch.len_utf8());
+    }
+    word_separator_end(s, at)
+}
+
+fn starts_with_separator(s: &str) -> bool {
+    if s.chars().next().is_some_and(is_separator) {
+        return true;
+    }
+    WORD_SEPARATORS.iter().any(|w| {
+        let end = w.len();
+        s.len() > end
+            && s.get(..end).is_some_and(|t| t.eq_ignore_ascii_case(w))
+            && s[end..].chars().next().is_some_and(char::is_whitespace)
+    })
+}
+
+fn ends_with_separator(s: &str) -> bool {
+    let t = s.trim_end();
+    if t.chars().next_back().is_some_and(is_separator) {
+        return true;
+    }
+    WORD_SEPARATORS.iter().any(|w| {
+        let Some(start) = t.len().checked_sub(w.len()) else { return false };
+        start > 0
+            && t.get(start..).is_some_and(|x| x.eq_ignore_ascii_case(w))
+            && t[..start].chars().next_back().is_some_and(char::is_whitespace)
+    })
+}
+
+fn pop_trailing_separator(out: &mut String) -> bool {
+    let trimmed_len = out.trim_end().len();
+    if trimmed_len == 0 {
+        return false;
+    }
+    let trimmed = &out[..trimmed_len];
+    if let Some(ch) = trimmed.chars().next_back()
+        && is_separator(ch)
+    {
+        let mut cut = trimmed_len - ch.len_utf8();
+        while let Some(ch) = out[..cut].chars().next_back() {
+            if ch.is_whitespace() {
+                cut -= ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        out.truncate(cut);
+        return true;
+    }
+    for w in WORD_SEPARATORS {
+        let Some(start) = trimmed.len().checked_sub(w.len()) else { continue };
+        if start == 0 {
+            continue;
+        }
+        if trimmed.get(start..).is_some_and(|x| x.eq_ignore_ascii_case(w))
+            && trimmed[..start].chars().next_back().is_some_and(char::is_whitespace)
+        {
+            let mut cut = start;
+            while let Some(ch) = out[..cut].chars().next_back() {
+                if ch.is_whitespace() {
+                    cut -= ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            out.truncate(cut);
+            return true;
+        }
+    }
+    false
+}
+
+fn skip_separator_word(s: &str, at: usize) -> Option<usize> {
+    WORD_SEPARATORS.iter().find_map(|w| {
+        let end = at + w.len();
+        if end > s.len() {
+            return None;
+        }
+        let slice = s.get(at..end)?;
+        (slice.eq_ignore_ascii_case(w) && s[end..].chars().next().is_some_and(char::is_whitespace)).then_some(end)
+    })
+}
+
+fn starts_ascii_alnum(m: &str) -> bool {
+    m.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+}
+
+fn marker_before_ok(s: &str, at: usize, m: &str) -> bool {
+    if !starts_ascii_alnum(m) {
+        return true;
+    }
+    at == 0 || !s[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric())
+}
+
+fn marker_after_ok(s: &str, end: usize, m: &str) -> bool {
+    if !starts_ascii_alnum(m) || m.ends_with('.') || m.ends_with('/') {
+        return true;
+    }
+    end >= s.len() || !s[end..].chars().next().is_some_and(|c| c.is_alphanumeric())
+}
+
+fn marker_at(s: &str, at: usize, m: &str) -> Option<usize> {
+    let end = at + m.len();
+    if end > s.len() {
+        return None;
+    }
+    let slice = s.get(at..end)?;
+    (slice.eq_ignore_ascii_case(m) && marker_before_ok(s, at, m) && marker_after_ok(s, end, m)).then_some(end)
+}
+
+fn matches_any_marker(s: &str, at: usize, markers: &[&str]) -> Option<usize> {
+    markers.iter().find_map(|m| marker_at(s, at, m))
+}
+
+fn starts_with_feat_marker(s: &str) -> bool {
+    matches_any_marker(s, 0, STRONG_FEAT_MARKERS).is_some() || matches_any_marker(s, 0, WEAK_FEAT_MARKERS).is_some()
+}
+
+fn ends_with_feat_marker(s: &str) -> bool {
+    STRONG_FEAT_MARKERS.iter().chain(WEAK_FEAT_MARKERS.iter()).any(|m| {
+        let Some(start) = s.len().checked_sub(m.len()) else { return false };
+        s.get(start..).is_some_and(|x| x.eq_ignore_ascii_case(m)) && marker_before_ok(s, start, m)
+    })
+}
+
+enum WeakMode {
+    Brackets,
+    Any,
+}
+
+fn inside_brackets(s: &str, at: usize) -> bool {
+    let mut depth = 0i32;
+    for ch in s[..at].chars() {
+        match ch {
+            '(' | '[' | '（' | '［' => depth += 1,
+            ')' | ']' | '）' | '］' => depth = (depth - 1).max(0),
+            _ => {}
+        }
+    }
+    depth > 0
+}
+
+fn find_feat_marker(s: &str, from: usize, weak: WeakMode) -> Option<(usize, usize)> {
+    for (i, _) in s.char_indices() {
+        if i < from {
+            continue;
+        }
+        if let Some(end) = matches_any_marker(s, i, STRONG_FEAT_MARKERS) {
+            return Some((i, end));
+        }
+        let weak_ok = match weak {
+            WeakMode::Any => true,
+            WeakMode::Brackets => inside_brackets(s, i),
+        };
+        if weak_ok
+            && let Some(end) = matches_any_marker(s, i, WEAK_FEAT_MARKERS)
+        {
+            return Some((i, end));
+        }
+    }
+    None
+}
 fn clean_base(s: &str) -> String {
     let mut t = s.trim();
     while let Some(rest) = t.strip_suffix(&['(', '[', '（', '［'][..]) {
@@ -588,28 +761,22 @@ fn clean_feat_piece(s: &str) -> String {
 }
 
 fn split_separators(s: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for c in s.chars() {
-        if is_separator(c) {
-            push_name(&mut out, &cur);
-            cur.clear();
-        } else {
-            cur.push(c);
-        }
-    }
-    push_name(&mut out, &cur);
-    out
+    split_separator_tokens(s).into_iter().map(|t| t.name).collect()
 }
 
-/// 区切りで分けた名前と、その前の区切りの表記 (元の「&」「;」「, 」などをそのまま残す)
+/// 区切りで分けた名前と、その前の区切りの表記 (元の「&」「;」「, 」「 and 」などをそのまま残す)
 fn split_separator_tokens(s: &str) -> Vec<ArtistToken> {
     let mut spans: Vec<(usize, usize)> = Vec::new();
     let mut start = 0usize;
-    for (i, c) in s.char_indices() {
-        if is_separator(c) {
+    let mut i = 0usize;
+    while i < s.len() {
+        if let Some(end) = separator_end_at(s, i) {
             push_span(s, start, i, &mut spans);
-            start = i + c.len_utf8();
+            i = end;
+            start = i;
+        } else {
+            let Some(ch) = s[i..].chars().next() else { break };
+            i += ch.len_utf8();
         }
     }
     push_span(s, start, s.len(), &mut spans);
@@ -626,7 +793,6 @@ fn split_separator_tokens(s: &str) -> Vec<ArtistToken> {
     }
     out
 }
-
 fn push_span(s: &str, start: usize, end: usize, out: &mut Vec<(usize, usize)>) {
     let raw = &s[start..end];
     let trimmed = raw.trim();
@@ -639,13 +805,6 @@ fn push_span(s: &str, start: usize, end: usize, out: &mut Vec<(usize, usize)>) {
 
 fn clean_name(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn push_name(out: &mut Vec<String>, s: &str) {
-    let n = clean_name(s);
-    if !n.is_empty() {
-        out.push(n);
-    }
 }
 
 fn add_token_unique(out: &mut Vec<ArtistToken>, token: ArtistToken, skip: Option<&str>) {

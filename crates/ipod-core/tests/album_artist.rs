@@ -32,8 +32,8 @@ fn converts_album_artist_to_artist_on_transfer() {
     media::write_tags(
         &src,
         &TagEdit {
-            title: Some("Song".into()),
-            artist: Some("Track Artist".into()),
+            title: Some("Song Title".into()),
+            artist: Some("Guest A".into()),
             album: Some("Album".into()),
             album_artist: Some("Album Artist".into()),
             sort_artist: Some("Track Sort".into()),
@@ -45,7 +45,7 @@ fn converts_album_artist_to_artist_on_transfer() {
     let original = media::read_info(&src).unwrap();
     assert_eq!(
         (original.artist.as_deref(), original.album_artist.as_deref()),
-        (Some("Track Artist"), Some("Album Artist"))
+        (Some("Guest A"), Some("Album Artist"))
     );
 
     for (mode, rockbox) in [(Mode::Ipod, false), (Mode::Rockbox, true)] {
@@ -58,12 +58,12 @@ fn converts_album_artist_to_artist_on_transfer() {
             panic!("added ({mode:?})");
         };
         assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Album Artist", ""), "{mode:?}");
-        assert_eq!((track.title.as_str(), track.sort_artist.as_str(), track.sort_album_artist.as_str()), ("Song (feat. Track Artist)", "Album Sort", ""), "{mode:?}");
+        assert_eq!((track.title.as_str(), track.sort_artist.as_str(), track.sort_album_artist.as_str()), ("Song Title (feat. Guest A)", "Album Sort", ""), "{mode:?}");
 
         // iPod の中のコピーのタグも変換されている
         let dest = lib.track_file(track.id.parse().unwrap()).unwrap();
         let got = media::read_info(&dest).unwrap();
-        assert_eq!(got.title.as_deref(), Some("Song (feat. Track Artist)"), "{mode:?}");
+        assert_eq!(got.title.as_deref(), Some("Song Title (feat. Guest A)"), "{mode:?}");
         assert_eq!(got.artist.as_deref(), Some("Album Artist"), "{mode:?}");
         assert_eq!(got.album_artist, None, "{mode:?}");
         assert_eq!(got.sort_artist.as_deref(), Some("Album Sort"), "{mode:?}");
@@ -73,7 +73,7 @@ fn converts_album_artist_to_artist_on_transfer() {
         let after = media::read_info(&src).unwrap();
         assert_eq!(
             (after.title.as_deref(), after.artist.as_deref(), after.album_artist.as_deref(), after.sort_artist.as_deref(), after.sort_album_artist.as_deref()),
-            (Some("Song"), Some("Track Artist"), Some("Album Artist"), Some("Track Sort"), Some("Album Sort"))
+            (Some("Song Title"), Some("Guest A"), Some("Album Artist"), Some("Track Sort"), Some("Album Sort"))
         );
 
         // 同じ曲を送り直すと、変換した後の値で重複と分かる
@@ -88,8 +88,8 @@ fn converts_album_artist_to_artist_on_transfer() {
         let AddOutcome::Added { track, .. } = lib.add_file(&src, None, &opts).unwrap() else {
             panic!("added ({mode:?})");
         };
-        assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Track Artist", "Album Artist"), "{mode:?}");
-        assert_eq!(track.title, "Song", "{mode:?}");
+        assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Guest A", "Album Artist"), "{mode:?}");
+        assert_eq!(track.title, "Song Title", "{mode:?}");
 
         // 変換しないで入れた古い曲 (元のタグのまま) も、変換する設定で送り直すと重複と分かる
         let mut conv_opts = AddOptions { auto_reading: false, artwork: false, album_artist_to_artist: true, ..Default::default() };
@@ -106,8 +106,8 @@ fn converts_album_artist_to_artist_on_transfer() {
         media::write_tags(
             &old,
             &TagEdit {
-                title: Some("Day One (feat. Guest One & Guest Two)".into()),
-                artist: Some("Band Leader".into()),
+                title: Some("Song Title (feat. Guest A & Guest B)".into()),
+                artist: Some("Album Artist".into()),
                 album: Some("Album".into()),
                 ..Default::default()
             },
@@ -122,10 +122,10 @@ fn converts_album_artist_to_artist_on_transfer() {
         media::write_tags(
             &fresh,
             &TagEdit {
-                title: Some("Day One".into()),
-                artist: Some("Band Leader feat. Guest One & Guest Two".into()),
+                title: Some("Song Title".into()),
+                artist: Some("Album Artist feat. Guest A & Guest B".into()),
                 album: Some("Album".into()),
-                album_artist: Some("Band Leader".into()),
+                album_artist: Some("Album Artist".into()),
                 ..Default::default()
             },
         )
@@ -154,51 +154,82 @@ fn album_artist_feat_heuristics() {
     };
     let cases = [
         // 区切りのゆれ
-        ("Song", "Artist A, Artist B", "Album Artist", "Song (feat. Artist A, Artist B)"),
-        ("Song", "Artist A; Artist B", "Album Artist", "Song (feat. Artist A; Artist B)"),
-        ("Song", "Artist A & Artist B", "Album Artist", "Song (feat. Artist A & Artist B)"),
+        ("Song Title", "Guest A, Guest B", "Album Artist", "Song Title (feat. Guest A, Guest B)"),
+        ("Song Title", "Guest A; Guest B", "Album Artist", "Song Title (feat. Guest A; Guest B)"),
+        ("Song Title", "Guest A & Guest B", "Album Artist", "Song Title (feat. Guest A & Guest B)"),
         // feat の書き方のゆれ (アルバムアーティストと同じ名前は feat から除く)
-        ("Song", "Artist A feat. Artist B", "Artist A", "Song (feat. Artist B)"),
-        ("Song", "Artist A ft. Artist B", "Artist A", "Song (feat. Artist B)"),
-        ("Song", "Artist A featuring Artist B", "Artist A", "Song (feat. Artist B)"),
-        ("Song", "Artist A avec Artist B", "Artist A", "Song (feat. Artist B)"),
-        ("Day One", "Band Leader feat. Guest One & Guest Two", "Band Leader", "Day One (feat. Guest One & Guest Two)"),
+        ("Song Title", "Album Artist feat. Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist ft. Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist featuring Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist avec Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        // 日本語
+        ("Song Title", "Album Artist フィーチャリング Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album ArtistフューチャリングGuest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist F/ Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        // 中国語 (区切りは 、 や &、全角括弧)
+        ("Song Title", "Guest A、Guest B", "Album Artist", "Song Title (feat. Guest A、Guest B)"),
+        ("Song Title", "Guest A 与 Guest B", "Album Artist", "Song Title (feat. Guest A 与 Guest B)"),
+        ("Song Title（feat. Guest A）", "Guest B", "Album Artist", "Song Title（feat. Guest A, Guest B）"),
+        // 韓国語
+        ("Song Title", "Album Artist 피처링 Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist 피쳐링 Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        // スペイン語
+        ("Song Title", "Album Artist con Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist con la colaboración de Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Guest A, Guest B y Guest C", "Album Artist", "Song Title (feat. Guest A, Guest B y Guest C)"),
+        ("Song Title", "Guest A e Guest B", "Album Artist", "Song Title (feat. Guest A e Guest B)"),
+        ("Song Title con Guest A", "Guest B", "Album Artist", "Song Title con Guest A (feat. Guest B)"),
+        ("Song Title (con Guest A)", "Guest B", "Album Artist", "Song Title (con Guest A, Guest B)"),
+        // フランス語・ポルトガル語・ドイツ語・ロシア語
+        ("Song Title", "Album Artist en collaboration avec Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist com Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist com a participação de Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist mit Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Guest A und Guest B", "Album Artist", "Song Title (feat. Guest A und Guest B)"),
+        ("Song Title", "Album Artist при участии Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist совместно с Guest A", "Album Artist", "Song Title (feat. Guest A)"),
+        ("Song Title", "Album Artist feat. Guest A & Guest B", "Album Artist", "Song Title (feat. Guest A & Guest B)"),
         // 曲名に既に feat があれば足して重複を除く
-        ("Song (feat. Artist B)", "Artist A, Artist B, Artist C", "Artist A", "Song (feat. Artist B, Artist C)"),
-        ("Song [ft. Artist B]", "Artist C", "Album", "Song [ft. Artist B, Artist C]"),
+        ("Song Title (feat. Guest B)", "Album Artist, Guest B, Guest C", "Album Artist", "Song Title (feat. Guest B, Guest C)"),
+        ("Song Title [ft. Guest B]", "Guest C", "Album Artist", "Song Title [ft. Guest B, Guest C]"),
         // 大文字小文字が違うだけの重複も除く
-        ("Song (feat. artist b)", "Artist B", "Album", "Song (feat. artist b)"),
+        ("Song Title (feat. guest b)", "Guest B", "Album Artist", "Song Title (feat. guest b)"),
         // 曲名に既にある feat の区切り・括弧は書き換えない
-        ("Day One (feat. Guest One & Guest Two)", "Band Leader feat. Guest One & Guest Two", "Band Leader", "Day One (feat. Guest One & Guest Two)"),
         (
-            "Day One (feat. Guest One & Guest Two)",
-            "Band Leader feat. Guest One & Guest Two & Guest Three",
-            "Band Leader",
-            "Day One (feat. Guest One & Guest Two, Guest Three)",
+            "Song Title (feat. Guest A & Guest B)",
+            "Album Artist feat. Guest A & Guest B",
+            "Album Artist",
+            "Song Title (feat. Guest A & Guest B)",
+        ),
+        (
+            "Song Title (feat. Guest A & Guest B)",
+            "Album Artist feat. Guest A & Guest B & Guest C",
+            "Album Artist",
+            "Song Title (feat. Guest A & Guest B, Guest C)",
         ),
         // アルバムアーティストが一覧の真ん中にあっても取り除く
-        ("Song", "Artist A, Album, Artist B", "Album", "Song (feat. Artist A, Artist B)"),
-        ("Song", "Artist A; Album; Artist B", "Album", "Song (feat. Artist A; Artist B)"),
-        ("Song", "Artist A & Album & Artist B", "Album", "Song (feat. Artist A & Artist B)"),
-        ("Song", "Artist A / Album / Artist B", "Album", "Song (feat. Artist A / Artist B)"),
-        ("Song", "Guest One, Album Artist & Guest Two", "Album Artist", "Song (feat. Guest One & Guest Two)"),
-        ("Song", "Artist A feat. Album, Artist B", "Album", "Song (feat. Artist A, Artist B)"),
+        ("Song Title", "Guest A, Album Artist, Guest B", "Album Artist", "Song Title (feat. Guest A, Guest B)"),
+        ("Song Title", "Guest A; Album Artist; Guest B", "Album Artist", "Song Title (feat. Guest A; Guest B)"),
+        ("Song Title", "Guest A & Album Artist & Guest B", "Album Artist", "Song Title (feat. Guest A & Guest B)"),
+        ("Song Title", "Guest A / Album Artist / Guest B", "Album Artist", "Song Title (feat. Guest A / Guest B)"),
+        ("Song Title", "Guest A, Album Artist & Guest B", "Album Artist", "Song Title (feat. Guest A & Guest B)"),
+        ("Song Title", "Guest A feat. Album Artist, Guest B", "Album Artist", "Song Title (feat. Guest A, Guest B)"),
         // アルバムアーティストの & は 1 つの名前として扱う (一覧の真ん中でも)
-        ("Song", "Singer & Partner & Guest Artist", "Singer & Partner", "Song (feat. Guest Artist)"),
-        ("Song", "Artist A & Singer & Partner & Artist B", "Singer & Partner", "Song (feat. Artist A & Artist B)"),
-        ("Song", "Singer & Partner feat. Guest Artist", "Singer & Partner", "Song (feat. Guest Artist)"),
-        ("Song", "Artist One, Artist Two & Artist Three, Guest Artist", "Artist One, Artist Two & Artist Three", "Song (feat. Guest Artist)"),
+        ("Song Title", "Singer & Partner & Guest A", "Singer & Partner", "Song Title (feat. Guest A)"),
+        ("Song Title", "Guest A & Singer & Partner & Guest B", "Singer & Partner", "Song Title (feat. Guest A & Guest B)"),
+        ("Song Title", "Singer & Partner feat. Guest A", "Singer & Partner", "Song Title (feat. Guest A)"),
+        ("Song Title", "Guest A, Singer & Partner, Guest B", "Singer & Partner", "Song Title (feat. Guest A, Guest B)"),
         // 元のアーティストがアルバムアーティストだけなら feat は付けない
-        ("Song", "Artist A", "Artist A", "Song"),
-        ("Song", "Singer & Partner", "Singer & Partner", "Song"),
+        ("Song Title", "Album Artist", "Album Artist", "Song Title"),
+        ("Song Title", "Singer & Partner", "Singer & Partner", "Song Title"),
         // アルバムアーティストが無い・元のアーティストが無い
-        ("Song", "", "Album Artist", "Song"),
+        ("Song Title", "", "Album Artist", "Song Title"),
     ];
     for (title, artist, aa, want) in cases {
         let info = convert(title, artist, aa);
         assert_eq!(info.title.as_deref(), Some(want), "{title} / {artist} / {aa}");
     }
-    let mut info = MediaInfo { title: Some("Song".into()), artist: Some("Artist A".into()), ..Default::default() };
+    let mut info = MediaInfo { title: Some("Song Title".into()), artist: Some("Artist".into()), ..Default::default() };
     assert!(!media::album_artist_to_artist(&mut info));
-    assert_eq!((info.title.as_deref(), info.artist.as_deref()), (Some("Song"), Some("Artist A")));
+    assert_eq!((info.title.as_deref(), info.artist.as_deref()), (Some("Song Title"), Some("Artist")));
 }

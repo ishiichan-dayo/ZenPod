@@ -452,8 +452,16 @@ impl Ipod {
 
     /// iPod にある同じ曲の ID (重複の判定は転送と同じ)。アルバム単位でスキップした曲をプレイリストに足すときに使う
     pub fn duplicate_id(&mut self, src: &Path) -> Option<u64> {
-        let info = media::read_info(src).ok()?;
-        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..Default::default() }).map(|(id, _)| id)
+        self.duplicate_id_with(src, &AddOptions { skip_duplicates: true, ..Default::default() })
+    }
+
+    /// `duplicate_id` と同じ。転送の設定 (`opts`) も重複の判定に使う (アルバムアーティストをアーティストに変換するとき)
+    pub fn duplicate_id_with(&mut self, src: &Path, opts: &AddOptions) -> Option<u64> {
+        let mut info = media::read_info(src).ok()?;
+        if opts.album_artist_to_artist {
+            media::album_artist_to_artist(&mut info);
+        }
+        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..opts.clone() }).map(|(id, _)| id)
     }
 
     /// FLAC を変換せずに送るか (`AddOptions::flac_as_is`)。iTunesDB だけの機種 (shuffle・nano 5G 以降を除く) の `.flac`
@@ -469,7 +477,10 @@ impl Ipod {
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
     pub fn conversion_plan(&mut self, src: &Path, opts: &AddOptions) -> Result<Option<preconvert::ConversionPlan>> {
         let fmt = self.format_for(src, opts)?;
-        let info = media::read_info(src)?;
+        let mut info = media::read_info(src)?;
+        if opts.album_artist_to_artist {
+            media::album_artist_to_artist(&mut info);
+        }
         if self.duplicate_for(&info, opts).is_some() && !opts.replace_duplicates {
             return Ok(None);
         }
@@ -488,7 +499,8 @@ impl Ipod {
     ) -> Result<AddOutcome> {
         self.check_writable()?;
         let fmt = self.format_for(src, opts)?;
-        let info = media::read_info(src)?;
+        let mut info = media::read_info(src)?;
+        let convert_album_artist = opts.album_artist_to_artist && media::album_artist_to_artist(&mut info);
 
         let dup = self.duplicate_for(&info, opts);
         if let Some((dbid, title)) = &dup
@@ -559,7 +571,7 @@ impl Ipod {
         };
 
         let file = Converted { path: &source, fmt: final_fmt, props: &props };
-        let result = self.copy_and_register(file, &info, src, opts, replace);
+        let result = self.copy_and_register(file, &info, src, opts, replace, convert_album_artist);
         if let Some(t) = tmp_file {
             let _ = fs::remove_file(t);
         }
@@ -580,16 +592,17 @@ impl Ipod {
         original: &Path,
         opts: &AddOptions,
         replace: Option<u64>,
+        convert_album_artist: bool,
     ) -> Result<TrackView> {
         let Converted { path: source, fmt, props } = file;
-        let size = fs::metadata(source)?.len();
-        if size > u32::MAX as u64 {
+        let source_size = fs::metadata(source)?.len();
+        if source_size > u32::MAX as u64 {
             return Err(Error::Unsupported(
                 t!("4GB を超えるファイルは転送できません"),
             ));
         }
         let free = fs4::available_space(self.root()).unwrap_or(u64::MAX);
-        if size + FREE_MARGIN > free {
+        if source_size + FREE_MARGIN > free {
             return Err(Error::NoSpace);
         }
 
@@ -604,6 +617,21 @@ impl Ipod {
         if let Err(e) = copy_file(source, &dest) {
             let _ = fs::remove_file(&dest);
             return Err(e.into());
+        }
+        // アルバムアーティストをアーティストに変換する設定なら、iPod に置くコピーのタグを書き換える
+        // (PC の元のファイルは変えない)
+        if convert_album_artist
+            && let Err(e) = media::write_album_artist_as_artist(&dest, info)
+        {
+            log::warn!("album artist to artist: {e}");
+        }
+        // タグを書き換えた分で大きさが変わるので、書き込み後に測る
+        let size = fs::metadata(&dest)?.len();
+        if size > u32::MAX as u64 {
+            let _ = fs::remove_file(&dest);
+            return Err(Error::Unsupported(
+                t!("4GB を超えるファイルは転送できません"),
+            ));
         }
 
         // 置き換えるときは同じ dbid を使う (プレイリストは dbid で曲を指すのでそのまま残る)

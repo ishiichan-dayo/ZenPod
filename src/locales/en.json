@@ -1315,5 +1315,7 @@
   "ウォーム": "Warm",
   "セージ": "Sage",
   "スレート": "Slate",
-  "モノトーン": "Monochrome"
+  "モノトーン": "Monochrome",
+  "アルバムアーティストをアーティストに変換する": "Convert Album Artist to Artist",
+  "アルバムアーティストのタグがある曲は、その値をアーティストのタグにして転送します (iPod に入れるコピーだけ。PC の元のファイルは変わりません)": "For songs with an Album Artist tag, use that value as the Artist tag when transferring (only the copy on your iPod is changed; the files on your PC aren't changed)"
 }

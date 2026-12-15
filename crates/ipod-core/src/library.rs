@@ -338,6 +338,13 @@ impl Library {
             Library::Rockbox(_) => false,
         }
     }
+    /// `duplicate_id` と同じ。転送の設定 (`opts`) も重複の判定に使う
+    pub fn duplicate_id_with(&mut self, src: &Path, opts: &AddOptions) -> Option<u64> {
+        match self {
+            Library::Ipod(l) => l.duplicate_id_with(src, opts),
+            Library::Rockbox(l) => l.duplicate_id_with(src, opts),
+        }
+    }
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
     pub fn conversion_plan(&mut self, src: &Path, opts: &AddOptions) -> Result<Option<ConversionPlan>> {
         match self {

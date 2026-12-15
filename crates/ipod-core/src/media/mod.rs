@@ -235,6 +235,35 @@ pub(crate) fn info_from(tf: &lofty::file::TaggedFile, path: &Path, has_picture: 
     info
 }
 
+/// 転送時の設定「アルバムアーティストをアーティストに変換する」。アルバムアーティストのタグがあれば、
+/// その値をアーティストのタグにして、アルバムアーティストは消す (iPod OS は機種によってアルバムアーティストを
+/// アーティストとして表示できないため)。戻り値は変換したか (アルバムアーティストが無ければ何もしない)
+pub fn album_artist_to_artist(info: &mut MediaInfo) -> bool {
+    let Some(aa) = info.album_artist.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    info.artist = Some(aa);
+    // 読みもアルバムアーティストのものを移す (元のアーティストの読みは合わなくなる)
+    info.sort_artist = info.sort_album_artist.take();
+    info.sort_album_artist = None;
+    true
+}
+
+/// ファイルのタグを `album_artist_to_artist` の結果に合わせる (iPod に入れるコピーに書く)。
+/// `info` は変換後の `MediaInfo`
+pub fn write_album_artist_as_artist(path: &Path, info: &MediaInfo) -> Result<()> {
+    write_tags(
+        path,
+        &crate::domain::track::TagEdit {
+            artist: info.artist.clone(),
+            album_artist: Some(String::new()),
+            sort_artist: Some(info.sort_artist.clone().unwrap_or_default()),
+            sort_album_artist: Some(String::new()),
+            ..Default::default()
+        },
+    )
+}
+
 /// エラーの文に原因 (source) の連なりを付ける。lofty の外側の文は「failed to parse Mp4 file」だけで、
 /// 本当の理由 (確保の上限を超えた・moov が無いなど) は内側にある
 pub(crate) fn error_chain(e: &(dyn std::error::Error + 'static)) -> String {

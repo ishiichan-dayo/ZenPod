@@ -235,26 +235,68 @@ pub(crate) fn info_from(tf: &lofty::file::TaggedFile, path: &Path, has_picture: 
     info
 }
 
+/// `album_artist_to_artist` の結果
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AlbumArtistConversion {
+    /// アルバムアーティストがあったので、アーティストに移した
+    pub converted: bool,
+    /// 元のアーティストを曲名の (feat. ...) に移した
+    pub title_changed: bool,
+}
+
 /// 転送時の設定「アルバムアーティストをアーティストに変換する」。アルバムアーティストのタグがあれば、
 /// その値をアーティストのタグにして、アルバムアーティストは消す (iPod OS は機種によってアルバムアーティストを
-/// アーティストとして表示できないため)。戻り値は変換したか (アルバムアーティストが無ければ何もしない)
-pub fn album_artist_to_artist(info: &mut MediaInfo) -> bool {
+/// アーティストとして表示できないため)。
+///
+/// 元のアーティストがアルバムアーティストと違う場合は、失われるアーティスト名を曲名の末尾に
+/// ` (feat. ...)` として残す。元のアーティストの区切り (カンマ・セミコロン・&・feat./ft./avec など) は
+/// よく使われる形をまとめて扱う。曲名に既に feat があればまとめて重複を除く。
+/// アルバムアーティスト名に `&` が含まれていても、アルバムアーティスト全体を 1 つの名前として扱う
+pub fn convert_album_artist(info: &mut MediaInfo) -> AlbumArtistConversion {
     let Some(aa) = info.album_artist.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
-        return false;
+        return AlbumArtistConversion::default();
     };
-    info.artist = Some(aa);
+    let original_artist = info.artist.take().unwrap_or_default();
+    info.artist = Some(aa.clone());
     // 読みもアルバムアーティストのものを移す (元のアーティストの読みは合わなくなる)
     info.sort_artist = info.sort_album_artist.take();
     info.sort_album_artist = None;
-    true
+
+    let parsed = parse_artist(&original_artist, &aa);
+    let mut new_feats = Vec::new();
+    for name in parsed.base.into_iter().chain(parsed.feat) {
+        add_unique(&mut new_feats, name, Some(&aa));
+    }
+    let mut title_changed = false;
+    if !new_feats.is_empty() {
+        let title = info.title.clone().unwrap_or_default();
+        let (main, existing) = parse_title_feat(&title);
+        let mut feats = Vec::new();
+        for name in existing.into_iter().chain(new_feats) {
+            add_unique(&mut feats, name, None);
+        }
+        let new_title = format!("{} (feat. {})", main, feats.join(", "));
+        if new_title != title {
+            info.title = Some(new_title);
+            info.title_tagged = true;
+            title_changed = true;
+        }
+    }
+    AlbumArtistConversion { converted: true, title_changed }
 }
 
-/// ファイルのタグを `album_artist_to_artist` の結果に合わせる (iPod に入れるコピーに書く)。
+/// `convert_album_artist` の結果だけを返す
+pub fn album_artist_to_artist(info: &mut MediaInfo) -> bool {
+    convert_album_artist(info).converted
+}
+
+/// ファイルのタグを `convert_album_artist` の結果に合わせる (iPod に入れるコピーに書く)。
 /// `info` は変換後の `MediaInfo`
-pub fn write_album_artist_as_artist(path: &Path, info: &MediaInfo) -> Result<()> {
+pub fn write_album_artist_as_artist(path: &Path, info: &MediaInfo, title_changed: bool) -> Result<()> {
     write_tags(
         path,
         &crate::domain::track::TagEdit {
+            title: title_changed.then(|| info.title.clone().unwrap_or_default()),
             artist: info.artist.clone(),
             album_artist: Some(String::new()),
             sort_artist: Some(info.sort_artist.clone().unwrap_or_default()),
@@ -262,6 +304,224 @@ pub fn write_album_artist_as_artist(path: &Path, info: &MediaInfo) -> Result<()>
             ..Default::default()
         },
     )
+}
+
+/// 曲名の末尾の feat を切り分ける: (feat を除いた曲名, feat のアーティストの一覧)。無ければ曲名はそのまま
+fn parse_title_feat(title: &str) -> (String, Vec<String>) {
+    let mut pos = 0;
+    let mut first = true;
+    let mut main = title.to_string();
+    let mut chunks = Vec::new();
+    while let Some((start, end)) = find_feat_marker(title, pos) {
+        if first {
+            main = clean_base(&title[..start]);
+            first = false;
+        } else {
+            chunks.push(clean_feat_piece(&title[pos..start]));
+        }
+        pos = end;
+    }
+    if first {
+        return (main, Vec::new());
+    }
+    chunks.push(clean_feat_piece(&title[pos..]));
+    let feats = chunks.iter().flat_map(|c| split_separators(c)).collect();
+    (main, feats)
+}
+
+/// アーティストのタグを、メインのアーティストと feat のアーティストに分ける。
+/// `aa` はアルバムアーティスト (`&` などを含む場合も 1 つの名前として扱う)
+fn parse_artist(artist: &str, aa: &str) -> ParsedArtist {
+    // 元のアーティストに含まれるアルバムアーティストは、区切りとして分解せずに消す
+    let rest = strip_album_artist(artist, aa);
+    let mut base_chunks = Vec::new();
+    let mut feat_chunks = Vec::new();
+    let mut pos = 0;
+    let mut first = true;
+    while let Some((start, end)) = find_feat_marker(&rest, pos) {
+        if first {
+            base_chunks.push(clean_base(&rest[..start]));
+            first = false;
+        } else {
+            feat_chunks.push(clean_feat_piece(&rest[pos..start]));
+        }
+        pos = end;
+    }
+    if first {
+        base_chunks.push(rest);
+    } else {
+        feat_chunks.push(clean_feat_piece(&rest[pos..]));
+    }
+    ParsedArtist {
+        base: base_chunks.iter().flat_map(|c| split_separators(c)).collect(),
+        feat: feat_chunks.iter().flat_map(|c| split_separators(c)).collect(),
+    }
+}
+
+struct ParsedArtist {
+    base: Vec<String>,
+    feat: Vec<String>,
+}
+
+/// `artist` の中の `aa` を、前後が区切り・feat の印・文字列の端のときだけ 1 つの名前として取り除く。
+/// 例えば `aa` が `Simon & Garfunkel` のとき、`Simon & Garfunkel & Guest` からは
+/// `Simon & Garfunkel` をまるごと取り除いて `Guest` を残す (`Simon` と `Garfunkel` に分けない)
+fn strip_album_artist(artist: &str, aa: &str) -> String {
+    let aa = aa.trim();
+    if aa.is_empty() {
+        return artist.to_string();
+    }
+    let mut out = String::with_capacity(artist.len());
+    let mut i = 0;
+    while i < artist.len() {
+        if let Some(end) = match_album_artist(artist, i, aa) {
+            i = end;
+            continue;
+        }
+        let Some(ch) = artist[i..].chars().next() else { break };
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn match_album_artist(s: &str, at: usize, aa: &str) -> Option<usize> {
+    let end = at + aa.len();
+    if end > s.len() || s.get(at..end)?.to_lowercase() != aa.to_lowercase() {
+        return None;
+    }
+    let left = s[..at].trim_end();
+    let left_ok = left.is_empty()
+        || left.chars().next_back().is_some_and(is_separator)
+        || ends_with_feat_marker(left)
+        || left.ends_with('(')
+        || left.ends_with('[');
+    if !left_ok {
+        return None;
+    }
+    let right = s[end..].trim_start();
+    let right_ok = right.is_empty()
+        || right.chars().next().is_some_and(is_separator)
+        || starts_with_feat_marker(right)
+        || right.starts_with(')')
+        || right.starts_with(']');
+    right_ok.then_some(end)
+}
+
+fn is_separator(c: char) -> bool {
+    matches!(c, ',' | ';' | '&' | '、' | '，' | '；' | '＆')
+}
+
+const FEAT_MARKERS: &[&str] = &["featuring", "feat.", "feat", "ft.", "ft", "avec"];
+
+fn starts_with_feat_marker(s: &str) -> bool {
+    FEAT_MARKERS.iter().any(|m| {
+        s.len() >= m.len()
+            && s.as_bytes()[..m.len()].eq_ignore_ascii_case(m.as_bytes())
+            && marker_after_ok(s, m.len(), m.ends_with('.'))
+    })
+}
+
+fn ends_with_feat_marker(s: &str) -> bool {
+    FEAT_MARKERS.iter().any(|m| {
+        s.len() >= m.len()
+            && s.as_bytes()[s.len() - m.len()..].eq_ignore_ascii_case(m.as_bytes())
+            && marker_before_ok(s, s.len() - m.len())
+    })
+}
+
+fn marker_before_ok(s: &str, at: usize) -> bool {
+    at == 0 || !s[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric())
+}
+
+fn marker_after_ok(s: &str, end: usize, dotted: bool) -> bool {
+    dotted || end >= s.len() || !s[end..].chars().next().is_some_and(|c| c.is_alphanumeric())
+}
+
+fn find_feat_marker(s: &str, from: usize) -> Option<(usize, usize)> {
+    for (i, _) in s.char_indices() {
+        if i < from || !marker_before_ok(s, i) {
+            continue;
+        }
+        for m in FEAT_MARKERS {
+            let end = i + m.len();
+            if end > s.len() {
+                continue;
+            }
+            let Some(slice) = s.get(i..end) else { continue };
+            if slice.eq_ignore_ascii_case(m) && marker_after_ok(s, end, m.ends_with('.')) {
+                return Some((i, end));
+            }
+        }
+    }
+    None
+}
+
+fn clean_base(s: &str) -> String {
+    let mut t = s.trim();
+    while let Some(rest) = t.strip_suffix(&['(', '[', '（', '［'][..]) {
+        t = rest.trim_end();
+    }
+    t.to_string()
+}
+
+fn clean_feat_piece(s: &str) -> String {
+    let mut t = s.trim();
+    loop {
+        let before = t;
+        t = t.trim();
+        if let Some(rest) = t.strip_suffix(&['(', '[', '（', '［', ')', ']', '）', '］'][..]) {
+            t = rest;
+        }
+        if let Some(rest) = t.strip_prefix(&[')', ']', '）', '］'][..]) {
+            t = rest;
+        }
+        if t == before {
+            break;
+        }
+    }
+    t.to_string()
+}
+
+fn split_separators(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for c in s.chars() {
+        if is_separator(c) {
+            push_name(&mut out, &cur);
+            cur.clear();
+        } else {
+            cur.push(c);
+        }
+    }
+    push_name(&mut out, &cur);
+    out
+}
+
+fn clean_name(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn push_name(out: &mut Vec<String>, s: &str) {
+    let n = clean_name(s);
+    if !n.is_empty() {
+        out.push(n);
+    }
+}
+
+fn add_unique(out: &mut Vec<String>, name: String, skip: Option<&str>) {
+    let n = clean_name(&name);
+    if n.is_empty() {
+        return;
+    }
+    let key = n.to_lowercase();
+    if skip.is_some_and(|s| clean_name(s).to_lowercase() == key) {
+        return;
+    }
+    if out.iter().any(|x| x.to_lowercase() == key) {
+        return;
+    }
+    out.push(n);
 }
 
 /// エラーの文に原因 (source) の連なりを付ける。lofty の外側の文は「failed to parse Mp4 file」だけで、

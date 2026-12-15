@@ -1276,7 +1276,12 @@ impl RockboxLib {
         pre: Option<&preconvert::Preconverted>,
     ) -> Result<AddOutcome> {
         let mut info = media::read_info(src)?;
-        let convert_album_artist = opts.album_artist_to_artist && media::album_artist_to_artist(&mut info);
+        let conversion = if opts.album_artist_to_artist {
+            media::convert_album_artist(&mut info)
+        } else {
+            Default::default()
+        };
+        let convert_album_artist = conversion.converted;
         let dup = self.duplicate_for(&info, opts);
         if let Some((id, title)) = &dup
             && !opts.replace_duplicates
@@ -1354,8 +1359,8 @@ impl RockboxLib {
         }
         // アルバムアーティストをアーティストに変換する設定なら、iPod に置くコピーのタグを書き換える
         // (PC の元のファイルは変えない)
-        if convert_album_artist
-            && let Err(e) = media::write_album_artist_as_artist(&write_to, &info)
+        if conversion.converted
+            && let Err(e) = media::write_album_artist_as_artist(&write_to, &info, conversion.title_changed)
         {
             log::warn!("album artist to artist: {e}");
         }

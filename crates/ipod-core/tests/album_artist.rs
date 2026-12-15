@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use ipod_core::domain::track::{AddOptions, AddOutcome, TagEdit};
 use ipod_core::library::{Library, Mode};
-use ipod_core::media;
+use ipod_core::media::{self, MediaInfo};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio").join(name)
@@ -58,11 +58,12 @@ fn converts_album_artist_to_artist_on_transfer() {
             panic!("added ({mode:?})");
         };
         assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Album Artist", ""), "{mode:?}");
-        assert_eq!((track.sort_artist.as_str(), track.sort_album_artist.as_str()), ("Album Sort", ""), "{mode:?}");
+        assert_eq!((track.title.as_str(), track.sort_artist.as_str(), track.sort_album_artist.as_str()), ("Song (feat. Track Artist)", "Album Sort", ""), "{mode:?}");
 
         // iPod の中のコピーのタグも変換されている
         let dest = lib.track_file(track.id.parse().unwrap()).unwrap();
         let got = media::read_info(&dest).unwrap();
+        assert_eq!(got.title.as_deref(), Some("Song (feat. Track Artist)"), "{mode:?}");
         assert_eq!(got.artist.as_deref(), Some("Album Artist"), "{mode:?}");
         assert_eq!(got.album_artist, None, "{mode:?}");
         assert_eq!(got.sort_artist.as_deref(), Some("Album Sort"), "{mode:?}");
@@ -71,8 +72,8 @@ fn converts_album_artist_to_artist_on_transfer() {
         // PC の元のファイルは変えない
         let after = media::read_info(&src).unwrap();
         assert_eq!(
-            (after.artist.as_deref(), after.album_artist.as_deref(), after.sort_artist.as_deref(), after.sort_album_artist.as_deref()),
-            (Some("Track Artist"), Some("Album Artist"), Some("Track Sort"), Some("Album Sort"))
+            (after.title.as_deref(), after.artist.as_deref(), after.album_artist.as_deref(), after.sort_artist.as_deref(), after.sort_album_artist.as_deref()),
+            (Some("Song"), Some("Track Artist"), Some("Album Artist"), Some("Track Sort"), Some("Album Sort"))
         );
 
         // 同じ曲を送り直すと、変換した後の値で重複と分かる
@@ -88,6 +89,57 @@ fn converts_album_artist_to_artist_on_transfer() {
             panic!("added ({mode:?})");
         };
         assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Track Artist", "Album Artist"), "{mode:?}");
+        assert_eq!(track.title, "Song", "{mode:?}");
     }
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// 元のアーティストの書き方のゆれを、曲名の (feat. ...) にまとめる
+#[test]
+fn album_artist_feat_heuristics() {
+    let convert = |title: &str, artist: &str, aa: &str| -> MediaInfo {
+        let mut info = MediaInfo {
+            title: Some(title.into()),
+            artist: (!artist.is_empty()).then(|| artist.into()),
+            album_artist: Some(aa.into()),
+            ..Default::default()
+        };
+        let c = media::convert_album_artist(&mut info);
+        assert!(c.converted);
+        assert_eq!(info.artist.as_deref(), Some(aa));
+        assert_eq!(info.album_artist, None);
+        info
+    };
+    let cases = [
+        // 区切りのゆれ
+        ("Song", "ABC, DEF", "Album Artist", "Song (feat. ABC, DEF)"),
+        ("Song", "ABC; DEF", "Album Artist", "Song (feat. ABC, DEF)"),
+        ("Song", "ABC & DEF", "Album Artist", "Song (feat. ABC, DEF)"),
+        // feat の書き方のゆれ (アルバムアーティストと同じ名前は feat から除く)
+        ("Song", "ABC feat. DEF", "ABC", "Song (feat. DEF)"),
+        ("Song", "ABC ft. DEF", "ABC", "Song (feat. DEF)"),
+        ("Song", "ABC featuring DEF", "ABC", "Song (feat. DEF)"),
+        ("Song", "ABC avec DEF", "ABC", "Song (feat. DEF)"),
+        // 曲名に既に feat があれば足して重複を除く
+        ("Song (feat. DEF)", "ABC, DEF, GHI", "ABC", "Song (feat. DEF, GHI)"),
+        ("Song [ft. DEF]", "GHI", "Album", "Song (feat. DEF, GHI)"),
+        // 大文字小文字が違うだけの重複も除く
+        ("Song (feat. def)", "DEF", "Album", "Song (feat. def)"),
+        // アルバムアーティストの & は 1 つの名前として扱う
+        ("Song", "Simon & Garfunkel & Art Garfunkel", "Simon & Garfunkel", "Song (feat. Art Garfunkel)"),
+        ("Song", "Simon & Garfunkel feat. Guest", "Simon & Garfunkel", "Song (feat. Guest)"),
+        ("Song", "Earth, Wind & Fire, Guest", "Earth, Wind & Fire", "Song (feat. Guest)"),
+        // 元のアーティストがアルバムアーティストだけなら feat は付けない
+        ("Song", "ABC", "ABC", "Song"),
+        ("Song", "Simon & Garfunkel", "Simon & Garfunkel", "Song"),
+        // アルバムアーティストが無い・元のアーティストが無い
+        ("Song", "", "Album Artist", "Song"),
+    ];
+    for (title, artist, aa, want) in cases {
+        let info = convert(title, artist, aa);
+        assert_eq!(info.title.as_deref(), Some(want), "{title} / {artist} / {aa}");
+    }
+    let mut info = MediaInfo { title: Some("Song".into()), artist: Some("ABC".into()), ..Default::default() };
+    assert!(!media::album_artist_to_artist(&mut info));
+    assert_eq!((info.title.as_deref(), info.artist.as_deref()), (Some("Song"), Some("ABC")));
 }

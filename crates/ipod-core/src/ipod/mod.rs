@@ -500,7 +500,11 @@ impl Ipod {
         self.check_writable()?;
         let fmt = self.format_for(src, opts)?;
         let mut info = media::read_info(src)?;
-        let convert_album_artist = opts.album_artist_to_artist && media::album_artist_to_artist(&mut info);
+        let conversion = if opts.album_artist_to_artist {
+            media::convert_album_artist(&mut info)
+        } else {
+            Default::default()
+        };
 
         let dup = self.duplicate_for(&info, opts);
         if let Some((dbid, title)) = &dup
@@ -571,7 +575,7 @@ impl Ipod {
         };
 
         let file = Converted { path: &source, fmt: final_fmt, props: &props };
-        let result = self.copy_and_register(file, &info, src, opts, replace, convert_album_artist);
+        let result = self.copy_and_register(file, &info, src, opts, replace, conversion);
         if let Some(t) = tmp_file {
             let _ = fs::remove_file(t);
         }
@@ -592,7 +596,7 @@ impl Ipod {
         original: &Path,
         opts: &AddOptions,
         replace: Option<u64>,
-        convert_album_artist: bool,
+        conversion: media::AlbumArtistConversion,
     ) -> Result<TrackView> {
         let Converted { path: source, fmt, props } = file;
         let source_size = fs::metadata(source)?.len();
@@ -620,8 +624,8 @@ impl Ipod {
         }
         // アルバムアーティストをアーティストに変換する設定なら、iPod に置くコピーのタグを書き換える
         // (PC の元のファイルは変えない)
-        if convert_album_artist
-            && let Err(e) = media::write_album_artist_as_artist(&dest, info)
+        if conversion.converted
+            && let Err(e) = media::write_album_artist_as_artist(&dest, info, conversion.title_changed)
         {
             log::warn!("album artist to artist: {e}");
         }

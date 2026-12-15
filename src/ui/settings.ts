@@ -217,7 +217,7 @@ export async function openSettings() {
           <option value="album" ${duplicatesByAlbum() ? "selected" : ""}>${esc(tr("アルバムごと"))}</option>
         </select>
       </div>
-      ${check("albumArtistToArtist", tr("アルバムアーティストをアーティストに変換する"), tr("アルバムアーティストのタグがある曲は、その値をアーティストのタグにして転送します。元のアーティストが違うときは曲名に (feat. ...) として残します (iPod に入れるコピーだけ。PC の元のファイルは変わりません)"))}
+      ${check("albumArtistToArtist", tr("アルバムアーティストをアーティストに変換する"), tr("アルバムアーティストのタグがある曲は、その値をアーティストのタグにして転送します。元のアーティストが違うときは曲名に (feat. ...) として残します (iPod OS のみ。Rockbox では変換しません。iPod に入れるコピーだけ。PC の元のファイルは変わりません)"))}
     </div>
     </section>
     <section class="set-section" data-cat="artwork">

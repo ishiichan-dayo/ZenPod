@@ -44,7 +44,8 @@ pub struct AddOptions {
     /// iPod OS で FLAC を変換せずに送る (RepriseOS の FLAC の拡張など、FLAC を再生できるファームウェア向け。
     /// 普通の iPod では再生できない)。「変換して転送」の形式を選んだときは使わない。shuffle・nano 5G 以降は対象外
     pub flac_as_is: bool,
-    /// アルバムアーティストのタグをアーティストのタグに変換して送る (`media::convert_album_artist`)。
+    /// アルバムアーティストのタグをアーティストのタグに変換して送る (`media::convert_album_artist`。
+    /// iPod OS だけ。Rockbox はアルバムアーティストをそのまま扱えるので変換しない)。
     /// 元のアーティストが違うときは曲名に (feat. ...) として残す。
     /// タグを書き換えるのは iPod に置くコピーだけで、PC の元のファイルは変えない
     pub album_artist_to_artist: bool,

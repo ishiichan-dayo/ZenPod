@@ -57,81 +57,97 @@ fn converts_album_artist_to_artist_on_transfer() {
         let AddOutcome::Added { track, .. } = lib.add_file(&src, None, &opts).unwrap() else {
             panic!("added ({mode:?})");
         };
-        assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Album Artist", ""), "{mode:?}");
-        assert_eq!((track.title.as_str(), track.sort_artist.as_str(), track.sort_album_artist.as_str()), ("Song Title (feat. Guest A)", "Album Sort", ""), "{mode:?}");
-
-        // iPod の中のコピーのタグも変換されている
         let dest = lib.track_file(track.id.parse().unwrap()).unwrap();
         let got = media::read_info(&dest).unwrap();
-        assert_eq!(got.title.as_deref(), Some("Song Title (feat. Guest A)"), "{mode:?}");
-        assert_eq!(got.artist.as_deref(), Some("Album Artist"), "{mode:?}");
-        assert_eq!(got.album_artist, None, "{mode:?}");
-        assert_eq!(got.sort_artist.as_deref(), Some("Album Sort"), "{mode:?}");
-        assert_eq!(got.sort_album_artist, None, "{mode:?}");
+        if mode == Mode::Ipod {
+                assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Album Artist", ""), "{mode:?}");
+                assert_eq!(
+                    (track.title.as_str(), track.sort_artist.as_str(), track.sort_album_artist.as_str()),
+                    ("Song Title (feat. Guest A)", "Album Sort", ""),
+                    "{mode:?}"
+                );
+                // iPod の中のコピーのタグも変換されている
+                assert_eq!(got.title.as_deref(), Some("Song Title (feat. Guest A)"), "{mode:?}");
+                assert_eq!(got.artist.as_deref(), Some("Album Artist"), "{mode:?}");
+                assert_eq!(got.album_artist, None, "{mode:?}");
+                assert_eq!(got.sort_artist.as_deref(), Some("Album Sort"), "{mode:?}");
+                assert_eq!(got.sort_album_artist, None, "{mode:?}");
+            } else {
+                // Rockbox はアルバムアーティストをそのまま扱えるので変換しない
+                assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Guest A", "Album Artist"), "{mode:?}");
+                assert_eq!((track.title.as_str(), track.sort_artist.as_str(), track.sort_album_artist.as_str()), ("Song Title", "Track Sort", "Album Sort"), "{mode:?}");
+                assert_eq!(got.title.as_deref(), Some("Song Title"), "{mode:?}");
+                assert_eq!(got.artist.as_deref(), Some("Guest A"), "{mode:?}");
+                assert_eq!(got.album_artist.as_deref(), Some("Album Artist"), "{mode:?}");
+                assert_eq!(got.sort_artist.as_deref(), Some("Track Sort"), "{mode:?}");
+                assert_eq!(got.sort_album_artist.as_deref(), Some("Album Sort"), "{mode:?}");
+            }
 
-        // PC の元のファイルは変えない
-        let after = media::read_info(&src).unwrap();
-        assert_eq!(
-            (after.title.as_deref(), after.artist.as_deref(), after.album_artist.as_deref(), after.sort_artist.as_deref(), after.sort_album_artist.as_deref()),
-            (Some("Song Title"), Some("Guest A"), Some("Album Artist"), Some("Track Sort"), Some("Album Sort"))
-        );
+            // PC の元のファイルは変えない
+            let after = media::read_info(&src).unwrap();
+            assert_eq!(
+                (after.title.as_deref(), after.artist.as_deref(), after.album_artist.as_deref(), after.sort_artist.as_deref(), after.sort_album_artist.as_deref()),
+                (Some("Song Title"), Some("Guest A"), Some("Album Artist"), Some("Track Sort"), Some("Album Sort"))
+            );
 
-        // 同じ曲を送り直すと、変換した後の値で重複と分かる
-        let again = lib.add_file(&src, None, &opts).unwrap();
-        assert!(matches!(again, AddOutcome::Duplicate { .. }), "{mode:?}");
+            // 同じ曲を送り直すと、変換した後の値で重複と分かる
+            let again = lib.add_file(&src, None, &opts).unwrap();
+            assert!(matches!(again, AddOutcome::Duplicate { .. }), "{mode:?}");
 
-        // 設定がオフなら変換しない
-        let root = base.join(format!("off-{rockbox}"));
-        fake_ipod(&root, rockbox);
-        let mut lib = Library::open(&root, mode, None).unwrap();
-        let opts = AddOptions { auto_reading: false, artwork: false, ..Default::default() };
-        let AddOutcome::Added { track, .. } = lib.add_file(&src, None, &opts).unwrap() else {
-            panic!("added ({mode:?})");
-        };
-        assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Guest A", "Album Artist"), "{mode:?}");
-        assert_eq!(track.title, "Song Title", "{mode:?}");
+            // 設定がオフなら変換しない
+            let root = base.join(format!("off-{rockbox}"));
+            fake_ipod(&root, rockbox);
+            let mut lib = Library::open(&root, mode, None).unwrap();
+            let opts = AddOptions { auto_reading: false, artwork: false, ..Default::default() };
+            let AddOutcome::Added { track, .. } = lib.add_file(&src, None, &opts).unwrap() else {
+                panic!("added ({mode:?})");
+            };
+            assert_eq!((track.artist.as_str(), track.album_artist.as_str()), ("Guest A", "Album Artist"), "{mode:?}");
+            assert_eq!(track.title, "Song Title", "{mode:?}");
 
-        // 変換しないで入れた古い曲 (元のタグのまま) も、変換する設定で送り直すと重複と分かる
-        let mut conv_opts = AddOptions { auto_reading: false, artwork: false, album_artist_to_artist: true, ..Default::default() };
-        conv_opts.skip_duplicates = true;
-        let again = lib.add_file(&src, None, &conv_opts).unwrap();
-        assert!(matches!(again, AddOutcome::Duplicate { .. }), "legacy tags ({mode:?})");
+            // 変換しないで入れた古い曲 (元のタグのまま) も、変換する設定で送り直すと重複と分かる
+            let mut conv_opts = AddOptions { auto_reading: false, artwork: false, album_artist_to_artist: true, ..Default::default() };
+            conv_opts.skip_duplicates = true;
+            let again = lib.add_file(&src, None, &conv_opts).unwrap();
+            assert!(matches!(again, AddOutcome::Duplicate { .. }), "legacy tags ({mode:?})");
 
-        // 既存の iPod にある曲名が「feat. A & B」で、変換後の曲名が「feat. A, B」でも同じ曲と分かる
-        let root = base.join(format!("amp-{rockbox}"));
-        fake_ipod(&root, rockbox);
-        let mut lib = Library::open(&root, mode, None).unwrap();
-        let old = base.join(format!("old-{rockbox}.mp3"));
-        std::fs::copy(fixture("plain.mp3"), &old).unwrap();
-        media::write_tags(
-            &old,
-            &TagEdit {
-                title: Some("Song Title (feat. Guest A & Guest B)".into()),
-                artist: Some("Album Artist".into()),
-                album: Some("Album".into()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let plain = AddOptions { auto_reading: false, artwork: false, ..Default::default() };
-        let AddOutcome::Added { .. } = lib.add_file(&old, None, &plain).unwrap() else {
-            panic!("added old ({mode:?})");
-        };
-        let fresh = base.join(format!("fresh-{rockbox}.mp3"));
-        std::fs::copy(fixture("plain.mp3"), &fresh).unwrap();
-        media::write_tags(
-            &fresh,
-            &TagEdit {
-                title: Some("Song Title".into()),
-                artist: Some("Album Artist feat. Guest A & Guest B".into()),
-                album: Some("Album".into()),
-                album_artist: Some("Album Artist".into()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let dup = lib.add_file(&fresh, None, &conv_opts).unwrap();
-        assert!(matches!(dup, AddOutcome::Duplicate { .. }), "feat separator ({mode:?})");
+        if mode == Mode::Ipod {
+            // 既存の iPod にある曲名が「feat. A & B」で、変換後の曲名が「feat. A, B」でも同じ曲と分かる
+            let root = base.join(format!("amp-{rockbox}"));
+            fake_ipod(&root, rockbox);
+            let mut lib = Library::open(&root, mode, None).unwrap();
+            let old = base.join(format!("old-{rockbox}.mp3"));
+            std::fs::copy(fixture("plain.mp3"), &old).unwrap();
+            media::write_tags(
+                &old,
+                &TagEdit {
+                    title: Some("Song Title (feat. Guest A & Guest B)".into()),
+                    artist: Some("Album Artist".into()),
+                    album: Some("Album".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let plain = AddOptions { auto_reading: false, artwork: false, ..Default::default() };
+            let AddOutcome::Added { .. } = lib.add_file(&old, None, &plain).unwrap() else {
+                panic!("added old ({mode:?})");
+            };
+            let fresh = base.join(format!("fresh-{rockbox}.mp3"));
+            std::fs::copy(fixture("plain.mp3"), &fresh).unwrap();
+            media::write_tags(
+                &fresh,
+                &TagEdit {
+                    title: Some("Song Title".into()),
+                    artist: Some("Album Artist feat. Guest A & Guest B".into()),
+                    album: Some("Album".into()),
+                    album_artist: Some("Album Artist".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let dup = lib.add_file(&fresh, None, &conv_opts).unwrap();
+            assert!(matches!(dup, AddOutcome::Duplicate { .. }), "feat separator ({mode:?})");
+        }
     }
     let _ = std::fs::remove_dir_all(&base);
 }

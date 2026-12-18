@@ -9,6 +9,8 @@ pub enum Format {
     Aiff,
     /// ALAC に変換して転送 (FLAC など)
     ConvertLossless,
+    /// FLAC のまま (iPod OS で、設定の「FLAC をそのまま送る」のとき。`AddOptions::flac_as_is`)
+    Flac,
     /// AAC に変換して転送 (Ogg / Opus / WMA など)
     ConvertLossy,
 }
@@ -79,7 +81,7 @@ impl ConvertTarget {
     /// 可変ビットレートの曲は少し上下するので、1 割の幅を見る
     pub fn should_convert(self, fmt: Format, bitrate_kbps: u32) -> bool {
         match fmt {
-            Format::ConvertLossless | Format::ConvertLossy => true,
+            Format::ConvertLossless | Format::ConvertLossy | Format::Flac => true,
             Format::Wav | Format::Aiff => true,
             Format::Alac => self != ConvertTarget::Alac,
             Format::Mp3 | Format::Aac => match self {

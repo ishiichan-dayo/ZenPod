@@ -60,6 +60,11 @@ export function duplicatesByAlbum(): boolean {
   return getStored("duplicatesBy") === "album";
 }
 
+/** iPod OS で FLAC を変換せずに送る (RepriseOS などの FLAC を再生できるファームウェア向け。既定はオフ) */
+export function flacAsIs(): boolean {
+  return getStored("flacAsIs") === "1";
+}
+
 /** 最後に始めた転送の重複の扱い (アルバム単位のときの結果の出し方に使う) */
 let lastPolicy: DuplicatePolicy = "skip";
 
@@ -110,7 +115,7 @@ export async function startTransfer(
   // iPod OS は再生できない形式を変換して送る。変換がある転送では、変換先を確かめてもらう (「次回から確認しない」まで)。
   // 「変換して転送」は形式を選んだばかりなので聞かない (設定の「いつも変換する」も形式を選んであるので聞かない)
   if (!isRockbox() && !convertAllTo && pref("confirmConvert")) {
-    const n = await call<{ lossless: number; lossy: number }>("count_conversions", { paths });
+    const n = await call<{ lossless: number; lossy: number }>("count_conversions", { paths, flacAsIs: flacAsIs() });
     if (n && n.lossless + n.lossy > 0 && !(await confirmConvert(n))) return false;
   }
   const doneBefore = transfersDone;
@@ -129,6 +134,7 @@ export async function startTransfer(
       lossyTo: getStored("convertLossy"),
       convertAllTo: convertAllTo ?? undefined,
       duplicatesByAlbum: byAlbum,
+      flacAsIs: flacAsIs(),
       videoSize: getStored("videoSize") ?? "640",
       photoAlbum,
       videoPlacement: dropVideoPlacement(),

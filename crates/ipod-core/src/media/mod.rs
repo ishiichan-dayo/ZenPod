@@ -32,7 +32,7 @@ const LOSSY: &[&str] = &[
     "ogg", "oga", "opus", "wma", "aac", "mka", "webm", "ac3", "mpc",
 ];
 
-fn ext_of(path: &Path) -> String {
+pub(crate) fn ext_of(path: &Path) -> String {
     path.extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")

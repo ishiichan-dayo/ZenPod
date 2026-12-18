@@ -1281,5 +1281,7 @@
   "PC のすべての動画": "All Videos on PC",
   "PC のすべての写真": "All Photos on PC",
   "{n} 枚の写真を転送": "Transfer {n} Photo|Transfer {n} Photos",
-  "登録したフォルダの動画・写真ではありません": "This isn't a video or photo in a registered folder"
+  "登録したフォルダの動画・写真ではありません": "This isn't a video or photo in a registered folder",
+  "FLAC をそのまま送る (iPod OS)": "Send FLAC without converting (iPod OS)",
+  "RepriseOS の FLAC の拡張など、FLAC を再生できるファームウェアの iPod 用です。普通の iPod では再生できません": "For iPods with firmware that plays FLAC, such as RepriseOS with its FLAC extension. A standard iPod can't play these songs"
 }

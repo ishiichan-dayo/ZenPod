@@ -9,9 +9,9 @@ use crate::state::AppState;
 
 /// 転送する前に、iPod OS モードで変換が要る曲を数える (変換先を選んでもらうため)
 #[tauri::command]
-pub async fn count_conversions(state: State<'_, AppState>, paths: Vec<String>) -> CmdResult<ConversionCount> {
+pub async fn count_conversions(state: State<'_, AppState>, paths: Vec<String>, flac_as_is: Option<bool>) -> CmdResult<ConversionCount> {
     let zen = state.zen.clone();
-    blocking(move || zen.transfer.count_conversions(&paths)).await
+    blocking(move || zen.transfer.count_conversions(&paths, flac_as_is.unwrap_or(false))).await
 }
 
 /// 転送を始めて曲の数を返す。経過は transfer-progress、結果は transfer-done で知らせる

@@ -40,6 +40,9 @@ pub struct AddOptions {
     /// iPod に置くコピーの埋め込みのジャケットを、長い辺がこの大きさまでのベースラインの JPEG にする
     /// (`media::shrink_embedded_cover`。PC の元のファイルは変えない)。None ならそのまま
     pub shrink_artwork: Option<u32>,
+    /// iPod OS で FLAC を変換せずに送る (RepriseOS の FLAC の拡張など、FLAC を再生できるファームウェア向け。
+    /// 普通の iPod では再生できない)。「変換して転送」の形式を選んだときは使わない。shuffle・nano 5G 以降は対象外
+    pub flac_as_is: bool,
 }
 
 impl Default for AddOptions {
@@ -53,6 +56,7 @@ impl Default for AddOptions {
             lossy_to: ConvertTarget::LOSSY_DEFAULT,
             convert_all_to: None,
             shrink_artwork: None,
+            flac_as_is: false,
         }
     }
 }

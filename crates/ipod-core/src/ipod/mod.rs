@@ -454,9 +454,19 @@ impl Ipod {
         self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..Default::default() }).map(|(id, _)| id)
     }
 
+    /// FLAC を変換せずに送るか (`AddOptions::flac_as_is`)。iTunesDB だけの機種 (shuffle・nano 5G 以降を除く) の `.flac`
+    pub fn keeps_flac(&self, src: &Path, opts: &AddOptions) -> bool {
+        opts.flac_as_is && opts.convert_all_to.is_none() && self.info.shuffle.is_none() && !self.info.sqlite_db && media::ext_of(src) == "flac"
+    }
+
+    /// 曲の形式 (FLAC をそのまま送るなら `Format::Flac`)
+    fn format_for(&self, src: &Path, opts: &AddOptions) -> Result<Format> {
+        if self.keeps_flac(src, opts) { Ok(Format::Flac) } else { media::classify(src) }
+    }
+
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
     pub fn conversion_plan(&mut self, src: &Path, opts: &AddOptions) -> Result<Option<preconvert::ConversionPlan>> {
-        let fmt = media::classify(src)?;
+        let fmt = self.format_for(src, opts)?;
         let info = media::read_info(src)?;
         if self.duplicate_for(&info, opts).is_some() && !opts.replace_duplicates {
             return Ok(None);
@@ -475,7 +485,7 @@ impl Ipod {
         pre: Option<&preconvert::Preconverted>,
     ) -> Result<AddOutcome> {
         self.check_writable()?;
-        let fmt = media::classify(src)?;
+        let fmt = self.format_for(src, opts)?;
         let info = media::read_info(src)?;
 
         let dup = self.duplicate_for(&info, opts);
@@ -585,6 +595,7 @@ impl Ipod {
             Format::Mp3 => "mp3",
             Format::Wav => "wav",
             Format::Aiff => "aif",
+            Format::Flac => "flac",
             _ => "m4a",
         };
         let (dest, ipod_path) = self.pick_destination(ext)?;
@@ -613,6 +624,9 @@ impl Ipod {
             Format::Aac => ("AAC audio file", 0, 0xFFFF, 0x0033),
             Format::Alac => ("Apple Lossless audio file", 0, 0, 0),
             Format::Wav => ("WAV audio file", 0, 0, 0),
+            // FLAC を再生するファームウェア (RepriseOS の拡張) は拡張子で読み方を選ぶ。filetype は "FLAC"、
+            // 大きさ・長さ・ビットレート・周波数はファイルのまま (RepriseOS/extensions の codec の README)
+            Format::Flac => ("FLAC audio file", 0, 0, 0),
             _ => ("AIFF audio file", 0, 0, 0),
         };
         t.set_string(MHOD_FILETYPE, Some(desc));

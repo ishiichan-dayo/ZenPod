@@ -331,6 +331,13 @@ impl Library {
             Library::Rockbox(l) => l.duplicate_id(src),
         }
     }
+    /// FLAC を変換せずに送るか (iPod OS の `AddOptions::flac_as_is`。Rockbox はいつも FLAC のまま送るので false)
+    pub fn keeps_flac(&self, src: &Path, opts: &AddOptions) -> bool {
+        match self {
+            Library::Ipod(l) => l.keeps_flac(src, opts),
+            Library::Rockbox(_) => false,
+        }
+    }
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
     pub fn conversion_plan(&mut self, src: &Path, opts: &AddOptions) -> Result<Option<ConversionPlan>> {
         match self {

@@ -199,11 +199,14 @@ impl Track {
     pub fn set_compilation(&mut self, v: bool) {
         self.hdr[0x1E] = v as u8;
     }
+    /// iPod と同じく 0x88 の float を先に読み、0 なら 0x3C (16.16) を読む (96kHz など 16.16 に入らない周波数のため)
     pub fn samplerate(&self) -> u32 {
-        rd32(&self.hdr, 0x3C) >> 16
+        let f = f32::from_le_bytes(self.hdr[0x88..0x8C].try_into().unwrap());
+        if f.is_finite() && f >= 1.0 { f as u32 } else { rd32(&self.hdr, 0x3C) >> 16 }
     }
     pub fn set_samplerate(&mut self, hz: u32) {
-        wr32(&mut self.hdr, 0x3C, hz.min(0xFFFF) << 16);
+        // 16.16 の欄に入らない周波数 (96kHz など) は 0。iPod は 0x88 の float を先に読む
+        wr32(&mut self.hdr, 0x3C, if hz <= 0xFFFF { hz << 16 } else { 0 });
         self.hdr[0x88..0x8C].copy_from_slice(&(hz as f32).to_le_bytes());
     }
     pub fn set_unk126(&mut self, v: u16) {
@@ -1552,6 +1555,22 @@ mod tests {
         t.set_length_ms(180_000);
         t.set_size(4_000_000);
         t
+    }
+
+    /// 周波数は 0x88 の float と 0x3C の 16.16。16.16 に入らない周波数 (96kHz) は 0 にし、読むときは float を先に見る
+    #[test]
+    fn samplerate_above_16_16() {
+        let mut t = Track::new(1);
+        for (hz, fixed) in [(44100u32, 44100u32 << 16), (96000, 0)] {
+            t.set_samplerate(hz);
+            assert_eq!(rd32(&t.hdr, 0x3C), fixed);
+            assert_eq!(f32::from_le_bytes(t.hdr[0x88..0x8C].try_into().unwrap()), hz as f32);
+            assert_eq!(t.samplerate(), hz);
+        }
+        // float の無い古い形は 16.16 を読む
+        t.hdr[0x88..0x8C].fill(0);
+        wr32(&mut t.hdr, 0x3C, 48000 << 16);
+        assert_eq!(t.samplerate(), 48000);
     }
 
     #[test]

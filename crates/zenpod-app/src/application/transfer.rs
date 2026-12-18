@@ -48,6 +48,9 @@ pub struct TransferOptions {
     /// 重複をアルバム単位で判断する (`transfer_albums`。スキップ・上書きのときだけ)
     #[serde(default)]
     pub duplicates_by_album: bool,
+    /// iPod OS で FLAC を変換せずに送る (`AddOptions::flac_as_is`)
+    #[serde(default)]
+    pub flac_as_is: bool,
     /// iPod OS で動画を変換するときの大きさ ("640" / "320")
     #[serde(default)]
     pub video_size: Option<String>,
@@ -71,6 +74,7 @@ impl TransferOptions {
             lossy_to: target(&self.lossy_to, ConvertTarget::LOSSY_DEFAULT),
             convert_all_to: self.convert_all_to.as_deref().and_then(ConvertTarget::parse),
             shrink_artwork: self.shrink_artwork.then(|| ipod_core::media::cover::embed_size(self.artwork_size)),
+            flac_as_is: self.flac_as_is,
         }
     }
 
@@ -133,10 +137,15 @@ impl Transfer {
         Transfer { session, ffmpeg, pc_artwork, events, cancel: Arc::default(), removal: Arc::default() }
     }
 
-    /// 転送する前に、iPod OS モードで変換が要る曲を数える (変換先を選んでもらうため)。フォルダは中の曲を数える
-    pub fn count_conversions(&self, paths: &[String]) -> ConversionCount {
+    /// 転送する前に、iPod OS モードで変換が要る曲を数える (変換先を選んでもらうため)。フォルダは中の曲を数える。
+    /// `flac_as_is` なら、変換せずに送る FLAC は数えない
+    pub fn count_conversions(&self, paths: &[String], flac_as_is: bool) -> ConversionCount {
         let mut c = ConversionCount { lossless: 0, lossy: 0 };
+        let opts = AddOptions { flac_as_is, ..Default::default() };
         for f in expand_paths(paths).into_iter().filter_map(|i| if let Item::Audio(p) = i { Some(p) } else { None }) {
+            if flac_as_is && self.session.try_read(|lib| lib.keeps_flac(&f, &opts)).unwrap_or(false) {
+                continue;
+            }
             match media::classify(&f) {
                 Ok(Format::ConvertLossless) => c.lossless += 1,
                 Ok(Format::ConvertLossy) => c.lossy += 1,

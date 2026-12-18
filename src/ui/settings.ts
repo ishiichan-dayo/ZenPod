@@ -24,7 +24,7 @@ import { artSizeHtml, bindArtSize } from "./art-size";
 import { renderLayoutCard } from "./rockbox-layout";
 import { ICON_FOLDER, ICON_PHOTO, ICON_POD } from "./icons";
 import { renderRows } from "./rows";
-import { CONVERT_LOSSLESS, CONVERT_LOSSY, convertOptions, duplicatePolicy, duplicatesByAlbum } from "./transfer";
+import { CONVERT_LOSSLESS, CONVERT_LOSSY, convertOptions, duplicatePolicy, duplicatesByAlbum, flacAsIs } from "./transfer";
 import type { DuplicatePolicy } from "./transfer";
 import { checkForUpdate } from "./update";
 
@@ -119,10 +119,11 @@ export async function openSettings() {
   closeMenu();
   state.settingsOpen = true;
   const settings = await call<FfmpegSettings>("get_settings");
-  const check = (key: Parameters<typeof pref>[0], label: string, hint = "") =>
+  // `on` は既定がオフの項目 (getStored で読む) のとき渡す
+  const check = (key: string, label: string, hint = "", on = pref(key as Parameters<typeof pref>[0])) =>
     `<label class="check switch-row"><span class="switch-text">${label}${
       hint ? `<span class="check-hint">${hint}</span>` : ""
-    }</span><input type="checkbox" role="switch" class="switch" data-pref="${key}" ${pref(key) ? "checked" : ""}></label>`;
+    }</span><input type="checkbox" role="switch" class="switch" data-pref="${key}" ${on ? "checked" : ""}></label>`;
   const theme = themePref();
   $("settings-body").innerHTML = `
     <section class="set-section" data-cat="general">
@@ -264,6 +265,7 @@ export async function openSettings() {
         <p>${esc(tr("「いつも変換する」で形式を選ぶと、ドラッグ&ドロップなどふだんの転送でも「変換して転送」と同じように変換します (Rockbox でも)。可逆圧縮の曲はすべて、MP3・AAC などの曲は選んだビットレートより高いものだけ変換します。"))}</p>
         <p>${esc(tr("動画は、iPod でそのまま再生できる形 (H.264 / MPEG-4・640×480 まで) ならそのまま送り、それ以外は大きさに収めて変換します。Rockbox には 320×240 の MPEG-2 にして送ります。"))}</p>
       </div>
+      ${check("flacAsIs", tr("FLAC をそのまま送る (iPod OS)"), tr("RepriseOS の FLAC の拡張など、FLAC を再生できるファームウェアの iPod 用です。普通の iPod では再生できません"), flacAsIs())}
       ${check("confirmConvert", tr("変換して転送する前に、変換後の形式を確認する"))}
     </div>
     <div class="set-card">

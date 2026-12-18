@@ -275,6 +275,18 @@ fn duplicates_by_album() {
         assert_eq!((done["added"].as_u64(), done["duplicates"].as_u64(), asked), (Some(0), Some(5), false), "{mode:?} {done}");
         assert_eq!(done["albumsOnIpod"], serde_json::json!(["アルバム — アーティスト"]), "{mode:?} {done}");
         assert_eq!(titles(), ["A", "B", "C", "D"], "{mode:?}");
+        // スキップでも、iPod のアルバムに欠けている曲は送る (iPod から D を消して、アルバムをまた送る。
+        // 配布リポジトリの Issue #30 の続き)。D だけを選んで送っても同じ
+        let id_of = |title: &str| w.zen.session.snapshot().unwrap().tracks.unwrap().into_iter().find(|t| t.title == title).unwrap().id;
+        w.zen.playlists.remove_tracks(&[id_of("D")]).unwrap();
+        let (done, _) = transfer(&one, skip, true);
+        assert_eq!((done["added"].as_u64(), done["duplicates"].as_u64()), (Some(1), Some(3)), "{mode:?} {done}");
+        assert_eq!(done["albumsOnIpod"], serde_json::json!(["アルバム — アーティスト"]), "{mode:?} {done}");
+        w.zen.playlists.remove_tracks(&[id_of("D")]).unwrap();
+        let (done, _) = transfer(&one[3..], skip, true);
+        assert_eq!((done["added"].as_u64(), done["duplicates"].as_u64()), (Some(1), Some(0)), "{mode:?} {done}");
+        assert_eq!(done["albumsOnIpod"], serde_json::json!([]), "{mode:?} {done}");
+        assert_eq!(titles(), ["A", "B", "C", "D"], "{mode:?}");
         // 上書き (アルバム単位) で、消すかの確認に「消さない」と答えると、D は残る
         let (done, asked) = transfer(&two, replace, false);
         assert_eq!((done["replaced"].as_u64(), done["added"].as_u64(), done["removed"].as_u64(), asked), (Some(3), Some(2), Some(0), true), "{mode:?} {done}");

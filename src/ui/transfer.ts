@@ -363,7 +363,7 @@ export async function bindTransferEvents() {
     const albumsHtml =
       section(
         lastPolicy !== "replace"
-          ? tr("次のアルバムは iPod にあったので、送りませんでした。")
+          ? tr("次のアルバムは iPod にあったので、iPod のアルバムに欠けている曲だけを送りました。")
           : s.cancelled
             ? tr("次のアルバムは iPod にあったので、選んだ曲で上書きしていました。中止したので途中までで、今回送らなかった曲は消していません。")
             : tr("次のアルバムは iPod にあったので、選んだ曲で上書きしました。"),

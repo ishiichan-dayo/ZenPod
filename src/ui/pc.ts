@@ -259,7 +259,7 @@ function askOverwrite(total: number, dup: number): Promise<DuplicatePolicy | nul
        <div class="modal-actions">
          <button class="btn" data-x="cancel">${esc(tr("キャンセル"))}</button>
          <span class="spacer"></span>
-         <button class="btn" data-x="skip">${all || duplicatesByAlbum() ? tr("上書きしない") : tr("上書きせずに残りを転送")}</button>
+         <button class="btn" data-x="skip">${all ? tr("上書きしない") : tr("上書きせずに残りを転送")}</button>
          <button class="btn primary" data-x="replace">${esc(tr("上書きする"))}</button>
        </div>`,
       (root, close) => {

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::error::{Error, Result};
-use crate::domain::audio::ConvertTarget;
+use crate::domain::audio::{ConvertTarget, CustomFormat};
 
 /// ffmpeg 実行ファイルを探す (明示パス → 同梱・自動インストール先 → PATH → winget 等 → よくある場所)
 pub fn find_ffmpeg(explicit: Option<&Path>, app_dirs: &[PathBuf]) -> Option<PathBuf> {
@@ -60,7 +60,7 @@ fn windows_package_locations() -> Vec<PathBuf> {
 }
 
 /// `src` を iPod で再生できる形式 (`target`) に変換して `dst` に書く
-pub fn convert(ffmpeg: &Path, src: &Path, dst: &Path, target: ConvertTarget, src_rate: u32) -> Result<()> {
+pub fn convert(ffmpeg: &Path, src: &Path, dst: &Path, target: &ConvertTarget, src_rate: u32) -> Result<()> {
     convert_abortable(ffmpeg, src, dst, target, src_rate, &|| false)
 }
 
@@ -69,7 +69,7 @@ pub fn convert_abortable(
     ffmpeg: &Path,
     src: &Path,
     dst: &Path,
-    target: ConvertTarget,
+    target: &ConvertTarget,
     src_rate: u32,
     abort: &(dyn Fn() -> bool + Sync),
 ) -> Result<()> {
@@ -90,34 +90,66 @@ pub fn convert_abortable(
 }
 
 /// ffmpeg に渡す、符号化の引数 (入力と出力のあいだ)
-fn codec_args(target: ConvertTarget, src_rate: u32) -> Vec<String> {
+fn codec_args(target: &ConvertTarget, src_rate: u32) -> Vec<String> {
     let rate = (src_rate > 48000).then(|| out_rate(src_rate));
     let mut args: Vec<String> = Vec::new();
+    let alac = |args: &mut Vec<String>| {
+        // iPod classic の ALAC は 16bit / 48kHz まで。24bit の曲をただ切り捨てて 16bit にすると、
+        // 小さい音 (フェードアウトなど) にざらつきが出る。ffmpeg の既定はディザなしなので、
+        // aresample でディザをかけて 16bit にし (サンプリング周波数の変換も同時に)、そのまま ALAC にする。
+        // 元が 16bit の曲は何も変わらない (ビットが一致する)
+        let mut filter = String::from("aresample=osf=s16p:dither_method=triangular");
+        if let Some(r) = rate {
+            filter.push_str(&format!(":osr={r}"));
+        }
+        args.extend(["-af".into(), filter]);
+        args.extend(["-c:a", "alac", "-sample_fmt", "s16p"].map(String::from));
+    };
+    // ALAC はディザと同時に aresample で変換済み
+    let mut resample = true;
     match target {
         ConvertTarget::Alac => {
-            // iPod classic の ALAC は 16bit / 48kHz まで。24bit の曲をただ切り捨てて 16bit にすると、
-            // 小さい音 (フェードアウトなど) にざらつきが出る。ffmpeg の既定はディザなしなので、
-            // aresample でディザをかけて 16bit にし (サンプリング周波数の変換も同時に)、そのまま ALAC にする。
-            // 元が 16bit の曲は何も変わらない (ビットが一致する)
-            let mut filter = String::from("aresample=osf=s16p:dither_method=triangular");
-            if let Some(r) = rate {
-                filter.push_str(&format!(":osr={r}"));
-            }
-            args.extend(["-af".into(), filter]);
-            args.extend(["-c:a", "alac", "-sample_fmt", "s16p"].map(String::from));
+            alac(&mut args);
+            resample = false;
         }
         ConvertTarget::Aac { kbps } => {
             args.extend(IPOD_AAC.map(String::from));
             args.extend(["-b:a".into(), format!("{kbps}k")]);
         }
         ConvertTarget::Mp3 { kbps } => {
-            // iPod は ID3v2.4 のタグを読めないことがあるので v2.3 で書く
             args.extend(["-c:a".into(), "libmp3lame".into(), "-b:a".into(), format!("{kbps}k")]);
-            args.extend(["-id3v2_version", "3"].map(String::from));
+        }
+        ConvertTarget::Mp3Vbr { quality } => {
+            args.extend(["-c:a".into(), "libmp3lame".into(), "-q:a".into(), quality.to_string()]);
+        }
+        ConvertTarget::Custom(c) => {
+            // コーデックを書いていなければ、形式ごとの既定 (組み込みの変換先と同じ) を先に置く。
+            // 同じオプションが重なったら ffmpeg は後ろの値を使うので、書いた値が勝つ
+            if !c.has_option(&["c", "codec", "acodec"]) {
+                match c.format() {
+                    CustomFormat::Aac => args.extend(IPOD_AAC.map(String::from)),
+                    CustomFormat::Alac => {
+                        alac(&mut args);
+                        resample = false;
+                    }
+                    CustomFormat::Mp3 => args.extend(["-c:a", "libmp3lame"].map(String::from)),
+                }
+            }
+            if c.has_option(&["ar"]) {
+                resample = false;
+            }
+            if let (Some(r), true) = (rate, resample) {
+                args.extend(["-ar".into(), r.to_string()]);
+                resample = false;
+            }
+            args.extend(c.args().iter().cloned());
         }
     }
-    // ALAC はディザと同時に aresample で変換済み
-    if let (Some(r), false) = (rate, target == ConvertTarget::Alac) {
+    if target.ext() == "mp3" {
+        // iPod は ID3v2.4 のタグを読めないことがあるので v2.3 で書く
+        args.extend(["-id3v2_version", "3"].map(String::from));
+    }
+    if let (Some(r), true) = (rate, resample) {
         args.extend(["-ar".into(), r.to_string()]);
     }
     args
@@ -151,7 +183,7 @@ fn metadata_source(src: &Path) -> &'static str {
 }
 
 /// afconvert で変換できる組み合わせか。読めるのは FLAC まで (Ogg / Opus / WMA は読めない)、書けるのは ALAC / AAC だけ
-pub fn afconvert_supports(src: &Path, target: ConvertTarget) -> bool {
+pub fn afconvert_supports(src: &Path, target: &ConvertTarget) -> bool {
     let flac = src.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("flac"));
     flac && matches!(target, ConvertTarget::Alac | ConvertTarget::Aac { .. })
 }
@@ -160,9 +192,9 @@ pub fn afconvert_supports(src: &Path, target: ConvertTarget) -> bool {
 /// 1 回目で CAF の PCM (ALAC は 16bit、AAC は 32bit float) に、必要ならサンプリング周波数も落として書き出し、
 /// 2 回目でそれを ALAC / AAC に符号化する。ALAC の 16bit 化とサンプリング周波数の変換を
 /// 1 回の呼び出しでは確実に指定できないため
-fn afconvert_args(src: &Path, pcm: &Path, dst: &Path, target: ConvertTarget, src_rate: u32) -> [Vec<std::ffi::OsString>; 2] {
+fn afconvert_args(src: &Path, pcm: &Path, dst: &Path, target: &ConvertTarget, src_rate: u32) -> [Vec<std::ffi::OsString>; 2] {
     let os = |s: &str| std::ffi::OsString::from(s);
-    let sample = if target == ConvertTarget::Alac { "LEI16" } else { "LEF32" };
+    let sample = if *target == ConvertTarget::Alac { "LEI16" } else { "LEF32" };
     let mut first = vec![os("-f"), os("caff"), os("-d"), os(&format!("{sample}@{}", out_rate(src_rate)))];
     if src_rate > 48000 {
         // 既定より丁寧なサンプリング周波数の変換
@@ -183,7 +215,7 @@ fn afconvert_args(src: &Path, pcm: &Path, dst: &Path, target: ConvertTarget, src
 }
 
 /// afconvert で変換する (macOS)。タグとジャケットは afconvert が書かないので、変換後に元のファイルから写す
-pub fn convert_afconvert(afconvert: &Path, src: &Path, dst: &Path, target: ConvertTarget, src_rate: u32) -> Result<()> {
+pub fn convert_afconvert(afconvert: &Path, src: &Path, dst: &Path, target: &ConvertTarget, src_rate: u32) -> Result<()> {
     let pcm = dst.with_extension("caf");
     let result = (|| {
         for args in afconvert_args(src, &pcm, dst, target, src_rate) {
@@ -439,7 +471,7 @@ mod tests {
             .success();
         assert!(ok);
         let started = std::time::Instant::now();
-        let r = convert_abortable(&ff, &src, &dir.join("out.m4a"), ConvertTarget::Aac { kbps: 256 }, 44100, &|| {
+        let r = convert_abortable(&ff, &src, &dir.join("out.m4a"), &ConvertTarget::Aac { kbps: 256 }, 44100, &|| {
             started.elapsed() > std::time::Duration::from_millis(300)
         });
         assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
@@ -572,7 +604,7 @@ mod tests {
             assert!(ok);
             crate::media::write_cover(&src, Some(&png)).unwrap();
             let dst = dir.join(format!("{ext}.m4a"));
-            convert(&ff, &src, &dst, ConvertTarget::Aac { kbps: 256 }, 48000).unwrap();
+            convert(&ff, &src, &dst, &ConvertTarget::Aac { kbps: 256 }, 48000).unwrap();
             let info = crate::media::read_info(&dst).unwrap();
             assert_eq!(info.title.as_deref(), Some("曲名"), "{ext}");
             assert_eq!(info.artist.as_deref(), Some("歌手"), "{ext}");
@@ -606,7 +638,7 @@ mod tests {
             assert!(crate::media::read_info(&src).unwrap().has_lyrics, "{key}");
             for (target, ext) in [(ConvertTarget::Alac, "m4a"), (ConvertTarget::Mp3 { kbps: 256 }, "mp3")] {
                 let dst = dir.join(format!("{key}.{ext}"));
-                convert(&ff, &src, &dst, target, 48000).unwrap();
+                convert(&ff, &src, &dst, &target, 48000).unwrap();
                 assert!(crate::media::read_info(&dst).unwrap().has_lyrics, "{key} → {ext}");
                 let tf = lofty::read_from_path(&dst).unwrap();
                 assert_eq!(crate::media::lyrics_of(tf.primary_tag().unwrap()).as_deref(), Some("一行目\n二行目"), "{key} → {ext}");
@@ -619,21 +651,21 @@ mod tests {
     fn afconvert_arguments() {
         let (src, pcm, dst) = (Path::new("a.flac"), Path::new("t.caf"), Path::new("o.m4a"));
         let join = |v: &[std::ffi::OsString]| v.iter().map(|s| s.to_string_lossy()).collect::<Vec<_>>().join(" ");
-        let [a, b] = afconvert_args(src, pcm, dst, ConvertTarget::Alac, 96000);
+        let [a, b] = afconvert_args(src, pcm, dst, &ConvertTarget::Alac, 96000);
         assert_eq!(join(&a), "-f caff -d LEI16@48000 --src-complexity bats a.flac t.caf");
         assert_eq!(join(&b), "-f m4af -d alac t.caf o.m4a");
-        let [a, b] = afconvert_args(src, pcm, dst, ConvertTarget::Aac { kbps: 256 }, 44100);
+        let [a, b] = afconvert_args(src, pcm, dst, &ConvertTarget::Aac { kbps: 256 }, 44100);
         assert_eq!(join(&a), "-f caff -d LEF32@44100 a.flac t.caf");
         assert_eq!(join(&b), "-f m4af -d aac -b 256000 -q 127 -s 2 t.caf o.m4a");
         assert_eq!(out_rate(88200), 44100);
-        assert!(afconvert_supports(Path::new("x.FLAC"), ConvertTarget::Alac));
-        assert!(!afconvert_supports(Path::new("x.flac"), ConvertTarget::Mp3 { kbps: 320 }));
-        assert!(!afconvert_supports(Path::new("x.ogg"), ConvertTarget::Aac { kbps: 256 }));
+        assert!(afconvert_supports(Path::new("x.FLAC"), &ConvertTarget::Alac));
+        assert!(!afconvert_supports(Path::new("x.flac"), &ConvertTarget::Mp3 { kbps: 320 }));
+        assert!(!afconvert_supports(Path::new("x.ogg"), &ConvertTarget::Aac { kbps: 256 }));
     }
 
     #[test]
     fn ffmpeg_arguments() {
-        let join = |t, rate| codec_args(t, rate).join(" ");
+        let join = |t: ConvertTarget, rate| codec_args(&t, rate).join(" ");
         // ALAC: ディザをかけて 16bit に。48kHz を超える曲はサンプリング周波数もここで落とす
         assert_eq!(join(ConvertTarget::Alac, 44100), "-af aresample=osf=s16p:dither_method=triangular -c:a alac -sample_fmt s16p");
         assert_eq!(join(ConvertTarget::Alac, 96000), "-af aresample=osf=s16p:dither_method=triangular:osr=48000 -c:a alac -sample_fmt s16p");
@@ -647,6 +679,15 @@ mod tests {
             "-c:a aac -profile:a aac_low -aac_is 0 -aac_pns 0 -aac_tns 0 -b:a 256k -ar 44100"
         );
         assert_eq!(join(ConvertTarget::Mp3 { kbps: 320 }, 192000), "-c:a libmp3lame -b:a 320k -id3v2_version 3 -ar 48000");
+        assert_eq!(join(ConvertTarget::Mp3Vbr { quality: 0 }, 44100), "-c:a libmp3lame -q:a 0 -id3v2_version 3");
+        // カスタム: コーデックを書けばそれだけ、書かなければ形式の既定を先に置く。48kHz を超える曲は、-ar を書いていなければ落とす
+        let custom = |f, a: &str| ConvertTarget::Custom(crate::domain::audio::CustomTarget::new(f, a, 0).unwrap());
+        assert_eq!(join(custom(CustomFormat::Mp3, "-c:a libmp3lame -q:a 0"), 96000), "-ar 48000 -c:a libmp3lame -q:a 0 -id3v2_version 3");
+        assert_eq!(
+            join(custom(CustomFormat::Aac, "-b:a 128k"), 44100),
+            "-c:a aac -profile:a aac_low -aac_is 0 -aac_pns 0 -aac_tns 0 -b:a 128k"
+        );
+        assert_eq!(join(custom(CustomFormat::Aac, "-c:a aac_at -ar 44100"), 96000), "-c:a aac_at -ar 44100");
     }
 
     /// ffmpeg がある環境だけ: 24bit / 96kHz の FLAC が、iPod の再生できる 16bit / 48kHz の ALAC と 48kHz の AAC になる。
@@ -680,15 +721,15 @@ mod tests {
         };
         let hires = make("hires.flac", &["-sample_fmt", "s32", "-ar", "96000"]);
         let alac = dir.join("hires-alac.m4a");
-        convert(&ff, &hires, &alac, ConvertTarget::Alac, 96000).unwrap();
+        convert(&ff, &hires, &alac, &ConvertTarget::Alac, 96000).unwrap();
         let info = stream(&alac);
         assert!(info.contains("48000 Hz") && info.contains("s16p"), "{info}");
         let aac = dir.join("hires-aac.m4a");
-        convert(&ff, &hires, &aac, ConvertTarget::Aac { kbps: 256 }, 96000).unwrap();
+        convert(&ff, &hires, &aac, &ConvertTarget::Aac { kbps: 256 }, 96000).unwrap();
         assert!(stream(&aac).contains("48000 Hz"), "{}", stream(&aac));
         let plain = make("plain.flac", &["-ar", "44100"]);
         let same = dir.join("plain-alac.m4a");
-        convert(&ff, &plain, &same, ConvertTarget::Alac, 44100).unwrap();
+        convert(&ff, &plain, &same, &ConvertTarget::Alac, 44100).unwrap();
         assert_eq!(md5(&plain), md5(&same));
         let _ = std::fs::remove_dir_all(&dir);
     }

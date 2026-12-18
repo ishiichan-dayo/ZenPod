@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use ipod_core::domain::audio::{ConvertTarget, Format};
+use ipod_core::domain::audio::{ConvertTarget, CustomFormat, CustomTarget, Format};
 use ipod_core::domain::photo::PhotoOutcome;
 use ipod_core::domain::track::{AddOptions, AddOutcome};
 use ipod_core::domain::video::{VideoOptions, VideoPlacement, VideoSize};
@@ -24,7 +24,30 @@ use crate::domain::export_name::{export_stem, unique_path};
 use crate::domain::id::{parse_ids, parse_opt_id};
 use crate::error::{AppError, AppResult};
 
-/// 転送の設定 (画面の設定から渡す)。変換先は "alac" / "aac:256" / "mp3:320"
+/// 設定で作ったカスタムの変換先 (画面の設定 `customConverts` の 1 件)
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomConvert {
+    pub id: String,
+    /// "aac" / "alac" / "mp3"
+    pub format: String,
+    /// ffmpeg の符号化のオプション (空白で区切る)
+    #[serde(default)]
+    pub args: String,
+    /// 「いつも変換する」などで、これより高いビットレートの曲だけ変換する目安 (0 なら非可逆の曲は変換しない)
+    #[serde(default)]
+    pub kbps: u32,
+}
+
+impl CustomConvert {
+    /// 変換先にする。形式やオプションが使えなければその理由
+    pub fn target(&self) -> AppResult<ConvertTarget> {
+        let format = CustomFormat::parse(&self.format).ok_or_else(|| AppError::msg(t!("カスタムの変換先の形式が分かりません")))?;
+        CustomTarget::new(format, &self.args, self.kbps).map(ConvertTarget::Custom).map_err(AppError::msg)
+    }
+}
+
+/// 転送の設定 (画面の設定から渡す)。変換先は "alac" / "aac:256" / "mp3:320" / "mp3vbr:0" / "custom:<id>"
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferOptions {
@@ -60,22 +83,36 @@ pub struct TransferOptions {
     /// 動画の置き場所 (ビデオの画面で開いているところ: ムービー・番組など)。無ければ動画のタグのまま
     #[serde(default)]
     pub video_placement: VideoPlacement,
+    /// カスタムの変換先 (変換先が "custom:<id>" のとき、ここから探す)
+    #[serde(default)]
+    pub custom_converts: Vec<CustomConvert>,
 }
 
 impl TransferOptions {
-    fn to_add_options(&self) -> AddOptions {
-        let target = |s: &Option<String>, default| s.as_deref().and_then(ConvertTarget::parse).unwrap_or(default);
-        AddOptions {
+    /// 変換先の文字列を読む。カスタムの変換先は `custom_converts` から探し、無い・使えないときはエラーにする
+    /// (黙って別の形式で送らない)。組み込みの知らない値は None
+    fn target(&self, s: Option<&str>) -> AppResult<Option<ConvertTarget>> {
+        let Some(s) = s else { return Ok(None) };
+        let Some(id) = s.strip_prefix("custom:") else { return Ok(ConvertTarget::parse(s)) };
+        let c = self.custom_converts.iter().find(|c| c.id == id).ok_or_else(|| AppError::msg(t!("カスタムの変換先が見つかりません (設定 → 変換 で選び直してください)")))?;
+        c.target().map(Some)
+    }
+
+    fn to_add_options(&self) -> AppResult<AddOptions> {
+        let lossless_to = self.target(self.lossless_to.as_deref())?.unwrap_or(ConvertTarget::LOSSLESS_DEFAULT);
+        let lossy_to = self.target(self.lossy_to.as_deref())?.unwrap_or(ConvertTarget::LOSSY_DEFAULT);
+        let convert_all_to = self.target(self.convert_all_to.as_deref())?;
+        Ok(AddOptions {
             skip_duplicates: self.skip_duplicates,
             replace_duplicates: self.replace_duplicates,
             auto_reading: self.auto_reading,
             artwork: self.artwork,
-            lossless_to: target(&self.lossless_to, ConvertTarget::LOSSLESS_DEFAULT),
-            lossy_to: target(&self.lossy_to, ConvertTarget::LOSSY_DEFAULT),
-            convert_all_to: self.convert_all_to.as_deref().and_then(ConvertTarget::parse),
+            lossless_to,
+            lossy_to,
+            convert_all_to,
             shrink_artwork: self.shrink_artwork.then(|| ipod_core::media::cover::embed_size(self.artwork_size)),
             flac_as_is: self.flac_as_is,
-        }
+        })
     }
 
     fn to_video_options(&self) -> VideoOptions {
@@ -157,7 +194,7 @@ impl Transfer {
 
     /// 転送を別のスレッドで始め、曲の数を返す。経過と結果はイベントで知らせる
     pub fn start(&self, paths: &[String], playlist_id: Option<&str>, options: &TransferOptions) -> AppResult<usize> {
-        let opts = options.to_add_options();
+        let opts = options.to_add_options()?;
         let vopts = options.to_video_options();
         let album = options.photo_album.clone().filter(|a| !a.trim().is_empty());
         let playlist = parse_opt_id(playlist_id)?;
@@ -178,7 +215,7 @@ impl Transfer {
             let mut added_ids = Vec::new();
             // 先の曲をいくつか同時に変換しておく (iPod への書き込みは 1 曲ずつ順に)
             let audio = files.iter().map(|f| if let Item::Audio(p) = f { Some(p.clone()) } else { None }).collect();
-            let ahead = Ahead::start(audio, session.clone(), ffmpeg.clone(), opts, cancel.clone());
+            let ahead = Ahead::start(audio, session.clone(), ffmpeg.clone(), opts.clone(), cancel.clone());
             // 重複をアルバム単位で判断するなら、転送を始めたときの iPod のアルバムを覚える
             let mut albums = (by_album && (opts.skip_duplicates || opts.replace_duplicates))
                 .then(|| session.try_read(|lib| Albums::new(&lib.tracks(), opts.replace_duplicates)))

@@ -88,7 +88,7 @@ fn convert_all_to_aac() {
     lib.save().unwrap();
     assert_eq!(kinds(&lib)[0].2, "m4a");
     assert_eq!(kinds(&lib)[0].1, "Apple Lossless audio file");
-    let replace = AddOptions { replace_duplicates: true, ..opts };
+    let replace = AddOptions { replace_duplicates: true, ..opts.clone() };
     lib.add_file(&files[0].0, Some(&ffmpeg), &replace).unwrap();
     lib.save().unwrap();
     let got = kinds(&Library::open(&root2, Mode::Ipod, None).unwrap());
@@ -126,7 +126,7 @@ fn rockbox_replace_keeps_file_name() {
     let rb = base.join("rockbox");
     std::fs::create_dir_all(rb.join(".rockbox")).unwrap();
     let opts = AddOptions { auto_reading: false, artwork: false, convert_all_to: Some(ConvertTarget::Aac { kbps: 128 }), ..Default::default() };
-    let replace = AddOptions { replace_duplicates: true, ..opts };
+    let replace = AddOptions { replace_duplicates: true, ..opts.clone() };
     let mut lib = Library::open(&rb, Mode::Rockbox, None).unwrap();
     for p in [&flac, &mp3] {
         lib.add_file(p, Some(&ffmpeg), &opts).unwrap();

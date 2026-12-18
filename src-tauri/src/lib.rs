@@ -41,6 +41,7 @@ pub fn run() {
             devices::drive_wait_reason,
             rockbox::rebuild_rockbox_db,
             transfer::count_conversions,
+            transfer::check_custom_convert,
             rockbox::rename_rockbox_files,
             rockbox::set_rockbox_layout,
             rockbox::preview_rockbox_layout,

@@ -7454,3 +7454,60 @@ body.reordering #view-switch {
   pointer-events: none;
   transition: opacity 0.2s;
 }
+
+/* カスタムの変換先 (設定の変換)。行は名前と形式・オプション、右に編集・削除 */
+.cc-row {
+  gap: 8px;
+}
+.cc-text {
+  flex: 1;
+  min-width: 0;
+}
+.cc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cc-args {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font: 12px/16px ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+#cc-list:empty {
+  display: none;
+}
+#cc-list > .cc-row {
+  padding: 8px 0;
+}
+#cc-list > .cc-row + .cc-row {
+  border-top: 1px solid var(--border);
+}
+/* 追加・編集のダイアログ */
+.modal.cc-modal {
+  width: min(560px, calc(100vw - 32px));
+}
+.cc-form {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.cc-form .cc-args-input {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+.cc-kbps-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cc-kbps-field input[type="text"] {
+  width: 96px;
+}
+.cc-kbps.hidden,
+.hint .cc-kbps.hidden {
+  display: none;
+}
+.cc-error {
+  margin-top: 8px;
+  color: var(--danger);
+  font-size: 13px;
+}

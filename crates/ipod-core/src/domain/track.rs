@@ -20,7 +20,7 @@ pub(crate) fn same_number(a: (u32, u32), b: (u32, u32)) -> bool {
 }
 
 /// 転送時のオプション
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct AddOptions {
     pub skip_duplicates: bool,
     /// 日本語のタイトル等からソート用の読みを自動生成

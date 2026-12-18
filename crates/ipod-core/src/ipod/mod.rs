@@ -441,9 +441,11 @@ impl Ipod {
 
     /// 変換先 (「変換して転送」なら、選んだ形式にする曲も)。変換しないなら None
     fn conversion_target(&self, fmt: Format, info: &media::MediaInfo, opts: &AddOptions) -> Option<ConvertTarget> {
-        let target = match opts.convert_all_to {
-            Some(t) if t.should_convert(fmt, info.bitrate_kbps) => Some(t),
-            _ => fmt.needs_conversion().then_some(if fmt == Format::ConvertLossless { opts.lossless_to } else { opts.lossy_to }),
+        let target = match &opts.convert_all_to {
+            Some(t) if t.should_convert(fmt, info.bitrate_kbps) => Some(t.clone()),
+            _ => fmt
+                .needs_conversion()
+                .then(|| if fmt == Format::ConvertLossless { opts.lossless_to.clone() } else { opts.lossy_to.clone() }),
         };
         shuffle_target(self.info.shuffle, fmt, target, opts)
     }
@@ -498,13 +500,13 @@ impl Ipod {
 
         // 変換が必要なら一時ファイルへ (「変換して転送」なら、選んだ形式にする曲も)
         let target = self.conversion_target(fmt, &info, opts);
-        let plan = target.map(|target| preconvert::ConversionPlan { target, sample_rate: info.sample_rate, afconvert: true });
+        let plan = target.clone().map(|target| preconvert::ConversionPlan { target, sample_rate: info.sample_rate, afconvert: true });
         let pre = pre.filter(|p| plan.as_ref().is_some_and(|plan| p.matches(plan)));
         let mut tmp_file = None;
         // 変換しておいた一時ファイル (持ち主は呼び出し側なので消さない。ジャケットはその場で縮めてよい)
-        let (source, final_fmt, props) = if let (Some(pre), Some(target)) = (pre, target) {
+        let (source, final_fmt, props) = if let (Some(pre), Some(target)) = (pre, &target) {
             (pre.path().to_path_buf(), target.format(), media::read_info(pre.path())?)
-        } else if let Some(target) = target {
+        } else if let Some(target) = &target {
             let out = preconvert::temp_path(target.ext())?;
             // 変換や読み取りに失敗しても一時ファイルを残さない
             let props = convert_for_transfer(src, &out, target, info.sample_rate, true, ffmpeg, &|| false).and_then(|_| media::read_info(&out));
@@ -1942,7 +1944,7 @@ fn load_hash_info(root: &Path, info: &DeviceInfo, cdb_raw: Option<&[u8]>) -> Opt
 pub(crate) fn convert_for_transfer(
     src: &Path,
     out: &Path,
-    target: ConvertTarget,
+    target: &ConvertTarget,
     sample_rate: u32,
     afconvert: bool,
     ffmpeg: Option<&Path>,
@@ -1976,12 +1978,12 @@ pub(crate) fn convert_for_transfer(
 fn shuffle_target(shuffle: Option<shuffle::SdFormat>, fmt: Format, target: Option<ConvertTarget>, opts: &AddOptions) -> Option<ConvertTarget> {
     let Some(sd) = shuffle else { return target };
     let alac_ok = sd == shuffle::SdFormat::V2;
-    let lossy = if opts.lossy_to == ConvertTarget::Alac { ConvertTarget::LOSSY_DEFAULT } else { opts.lossy_to };
-    let fit = |t: ConvertTarget| if t == ConvertTarget::Alac && !alac_ok { lossy } else { t };
+    let lossy = if opts.lossy_to.format() == Format::Alac { ConvertTarget::LOSSY_DEFAULT } else { opts.lossy_to.clone() };
+    let fit = |t: ConvertTarget| if t.format() == Format::Alac && !alac_ok { lossy.clone() } else { t };
     match target {
         Some(t) => Some(fit(t)),
         None => match fmt {
-            Format::Aiff => Some(fit(opts.lossless_to)),
+            Format::Aiff => Some(fit(opts.lossless_to.clone())),
             Format::Alac if !alac_ok => Some(lossy),
             _ => None,
         },

@@ -2,7 +2,7 @@
 
 use ipod_core::t;
 use tauri::{State, Window};
-use zenpod_app::application::transfer::{ConversionCount, TransferOptions};
+use zenpod_app::application::transfer::{ConversionCount, CustomConvert, TransferOptions};
 
 use super::{blocking, pick_folder, CmdResult};
 use crate::state::AppState;
@@ -12,6 +12,13 @@ use crate::state::AppState;
 pub async fn count_conversions(state: State<'_, AppState>, paths: Vec<String>, flac_as_is: Option<bool>) -> CmdResult<ConversionCount> {
     let zen = state.zen.clone();
     blocking(move || zen.transfer.count_conversions(&paths, flac_as_is.unwrap_or(false))).await
+}
+
+/// カスタムの変換先を保存する前に確かめる。使えないオプションがあればその理由をエラーで返す
+#[tauri::command]
+pub fn check_custom_convert(format: String, args: String) -> CmdResult<()> {
+    CustomConvert { id: String::new(), format, args, kbps: 0 }.target()?;
+    Ok(())
 }
 
 /// 転送を始めて曲の数を返す。経過は transfer-progress、結果は transfer-done で知らせる

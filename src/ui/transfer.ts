@@ -21,6 +21,7 @@ import { renderSidebar } from "./sidebar";
 import { artSize, artSizeHtml, bindArtSize } from "./art-size";
 import { albumChain, isPcVisual, isPhotoView, isVideoView, vis } from "../app/visual";
 import { reloadVisual } from "./visual";
+import { customConverts, customOptionsHtml, isCustomValue } from "./custom-convert";
 
 /** ファイルを選ぶときの種類 */
 // tr: 使う側で訳す
@@ -83,7 +84,7 @@ let transfersDone = 0;
 /** 設定の「転送するとき、いつも変換する」で選んだ形式 ("aac:256" など)。しないなら undefined (配布リポジトリの Issue #16) */
 export function alwaysConvertTo(): string | undefined {
   const v = getStored("convertAlways");
-  return v && CONVERT_LOSSY.some(([k]) => k === v) ? v : undefined;
+  return v && (CONVERT_LOSSY.some(([k]) => k === v) || isCustomValue(v)) ? v : undefined;
 }
 
 export async function startTransfer(
@@ -135,6 +136,7 @@ export async function startTransfer(
       convertAllTo: convertAllTo ?? undefined,
       duplicatesByAlbum: byAlbum,
       flacAsIs: flacAsIs(),
+      customConverts: customConverts(),
       videoSize: getStored("videoSize") ?? "640",
       photoAlbum,
       videoPlacement: dropVideoPlacement(),
@@ -176,7 +178,11 @@ export const CONVERT_LOSSLESS: [string, string, string][] = [
   ["alac", "ALAC (Apple Lossless・劣化なし)", "約 25〜35MB"],
   ["aac:320", "AAC 320kbps", "約 9.6MB"],
   ["aac:256", "AAC 256kbps", "約 7.7MB"],
+  ["aac:192", "AAC 192kbps", "約 5.8MB"],
   ["mp3:320", "MP3 320kbps", "約 9.6MB"],
+  ["mp3:256", "MP3 256kbps", "約 7.7MB"],
+  ["mp3vbr:0", "MP3 VBR V0", "約 6.6〜7.8MB"],
+  ["mp3vbr:2", "MP3 VBR V2", "約 5.1〜6.3MB"],
 ];
 // tr: 使う側で訳す
 export const CONVERT_LOSSY: [string, string, string][] = [
@@ -184,13 +190,17 @@ export const CONVERT_LOSSY: [string, string, string][] = [
   ["aac:192", "AAC 192kbps", "約 5.8MB"],
   ["aac:128", "AAC 128kbps", "約 3.8MB"],
   ["mp3:320", "MP3 320kbps", "約 9.6MB"],
+  ["mp3:256", "MP3 256kbps", "約 7.7MB"],
   ["mp3:192", "MP3 192kbps", "約 5.8MB"],
+  ["mp3:128", "MP3 128kbps", "約 3.8MB"],
+  ["mp3vbr:0", "MP3 VBR V0", "約 6.6〜7.8MB"],
+  ["mp3vbr:2", "MP3 VBR V2", "約 5.1〜6.3MB"],
 ];
 
 export function convertOptions(list: [string, string, string][], current: string): string {
   return list
     .map(([v, label, size]) => `<option value="${v}" ${v === current ? "selected" : ""}>${esc(tr(label))} — ${esc(tr(size))}</option>`)
-    .join("");
+    .join("") + customOptionsHtml(current);
 }
 
 /** 下のバーの、転送中の曲のジャケット。無ければ音符 */

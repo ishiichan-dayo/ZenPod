@@ -70,7 +70,7 @@ fn flac_as_is_on_ipod_os() {
     }
 
     // 「変換して転送」の形式を選んだとき・オフのときは、今までどおり変換する
-    let all = AddOptions { convert_all_to: Some(ipod_core::domain::audio::ConvertTarget::Aac { kbps: 256 }), ..opts };
+    let all = AddOptions { convert_all_to: Some(ipod_core::domain::audio::ConvertTarget::Aac { kbps: 256 }), ..opts.clone() };
     assert!(!lib.keeps_flac(&cd, &all));
     let root = dir.path().join("off");
     fake_ipod(&root);

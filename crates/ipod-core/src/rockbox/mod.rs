@@ -1232,12 +1232,12 @@ impl RockboxLib {
     fn conversion_target(src: &Path, info: &media::MediaInfo, opts: &AddOptions) -> Option<crate::domain::audio::ConvertTarget> {
         let ext = src.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let needs = NEEDS_CONVERT.contains(&ext.as_str());
-        let forced = opts.convert_all_to.filter(|t| match media::classify(src) {
+        let forced = opts.convert_all_to.clone().filter(|t| match media::classify(src) {
             Ok(Format::ConvertLossy) if !needs => t.should_convert(Format::Mp3, info.bitrate_kbps),
             Ok(f) => t.should_convert(f, info.bitrate_kbps),
             Err(_) => false,
         });
-        forced.or(needs.then_some(opts.lossy_to))
+        forced.or_else(|| needs.then(|| opts.lossy_to.clone()))
     }
 
     /// iPod にある同じ曲の ID (重複の判定は転送と同じ)。アルバム単位でスキップした曲をプレイリストに足すときに使う
@@ -1275,8 +1275,8 @@ impl RockboxLib {
         let ext = src.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let convert_to = Self::conversion_target(src, &info, opts);
         let pre = pre.filter(|p| {
-            convert_to.is_some_and(|target| {
-                p.matches(&preconvert::ConversionPlan { target, sample_rate: info.sample_rate, afconvert: false })
+            convert_to.as_ref().is_some_and(|target| {
+                p.matches(&preconvert::ConversionPlan { target: target.clone(), sample_rate: info.sample_rate, afconvert: false })
             })
         });
         let size = fs::metadata(src)?.len();
@@ -1296,7 +1296,7 @@ impl RockboxLib {
         let fields = fields_of_info(&info);
         let dir = kind_dir(self.root(), &self.layout, kind, &fields);
         fs::create_dir_all(&dir)?;
-        let out_ext = convert_to.map(|t| t.ext().to_string()).unwrap_or_else(|| ext.clone());
+        let out_ext = convert_to.as_ref().map(|t| t.ext().to_string()).unwrap_or_else(|| ext.clone());
         // 曲は転送先の形のファイル名、ポッドキャスト・オーディオブックは "01 曲名"
         let stem = match kind {
             MediaKind::Music => crate::domain::layout::render(&self.layout, &fields, clean_name).pop().unwrap_or_default(),
@@ -1315,7 +1315,7 @@ impl RockboxLib {
         };
         // 書く先 (入れ替えるときは一時の名前)
         let write_to = staging.clone().unwrap_or_else(|| dest.clone());
-        let copied = match (pre, convert_to) {
+        let copied = match (pre, convert_to.clone()) {
             (Some(pre), Some(_)) => fs::copy(pre.path(), &write_to).map(|_| ()).map_err(Error::from),
             (None, Some(target)) => {
                 let ff = ffmpeg.ok_or_else(|| {
@@ -1324,7 +1324,7 @@ impl RockboxLib {
                         ext = ext
                     ))
                 })?;
-                convert::convert(ff, src, &write_to, target, info.sample_rate)
+                convert::convert(ff, src, &write_to, &target, info.sample_rate)
             }
             (_, None) => {
                 // 埋め込みのジャケットを縮めるときは、PC で縮めた一時ファイルを送る
@@ -1341,7 +1341,7 @@ impl RockboxLib {
             return Err(e);
         }
         // 変換したファイルは iPod の上にあるので、そこで縮める (ジャケットの失敗で転送は止めない)
-        if let (Some(max), Some(_)) = (opts.shrink_artwork, convert_to)
+        if let (Some(max), Some(_)) = (opts.shrink_artwork, &convert_to)
             && let Err(e) = media::shrink_embedded_cover(&write_to, max)
         {
             log::warn!("shrink artwork: {e}");

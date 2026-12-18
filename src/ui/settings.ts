@@ -25,6 +25,7 @@ import { renderLayoutCard } from "./rockbox-layout";
 import { ICON_FOLDER, ICON_PHOTO, ICON_POD } from "./icons";
 import { renderRows } from "./rows";
 import { CONVERT_LOSSLESS, CONVERT_LOSSY, convertOptions, duplicatePolicy, duplicatesByAlbum, flacAsIs } from "./transfer";
+import { customListHtml, deleteCustomConvert, editCustomConvert } from "./custom-convert";
 import type { DuplicatePolicy } from "./transfer";
 import { checkForUpdate } from "./update";
 
@@ -268,6 +269,12 @@ export async function openSettings() {
       ${check("flacAsIs", tr("FLAC をそのまま送る (iPod OS)"), tr("RepriseOS の FLAC の拡張など、FLAC を再生できるファームウェアの iPod 用です。普通の iPod では再生できません"), flacAsIs())}
       ${check("confirmConvert", tr("変換して転送する前に、変換後の形式を確認する"))}
     </div>
+    <div class="set-card" id="set-custom-conv">
+      <div class="set-title">${esc(tr("カスタムの変換先"))}</div>
+      <div id="cc-list">${customListHtml()}</div>
+      <div class="field-row set-item"><button class="btn" id="cc-add">${esc(tr("追加"))}</button></div>
+      <div class="hint">${esc(tr("ffmpeg のオプションで変換のしかたを決めます。iPod で再生できない結果になることがあります。"))}</div>
+    </div>
     <div class="set-card">
       <div class="set-title">ffmpeg</div>
       <!-- 上: 今の状態 (枠の中)。下: 場所の設定 -->
@@ -410,6 +417,30 @@ export async function openSettings() {
   root.querySelectorAll<HTMLSelectElement>("select[data-store]").forEach((sel) =>
     sel.addEventListener("change", () => setStored(sel.dataset.store!, sel.value)),
   );
+  // カスタムの変換先: 一覧と、それを並べる変換先の欄を作り直す
+  const ccRefresh = () => {
+    root.querySelector("#cc-list")!.innerHTML = customListHtml();
+    const fill = (id: string, list: [string, string, string][], key: string, def: string, off = "") => {
+      root.querySelector<HTMLSelectElement>(id)!.innerHTML = off + convertOptions(list, getStored(key) ?? def);
+    };
+    fill("#set-conv-lossless", CONVERT_LOSSLESS, "convertLossless", "alac");
+    fill("#set-conv-lossy", CONVERT_LOSSY, "convertLossy", "aac:256");
+    const always = getStored("convertAlways") ?? "off";
+    fill("#set-conv-always", CONVERT_LOSSY, "convertAlways", "off", `<option value="off" ${always === "off" ? "selected" : ""}>${esc(tr("しない"))}</option>`);
+  };
+  root.querySelector("#cc-add")!.addEventListener("click", async () => {
+    if (await editCustomConvert()) ccRefresh();
+  });
+  root.querySelector("#cc-list")!.addEventListener("click", async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-cc-edit], [data-cc-del]");
+    if (!btn) return;
+    if (btn.dataset.ccDel) {
+      deleteCustomConvert(btn.dataset.ccDel);
+      ccRefresh();
+    } else if (await editCustomConvert(btn.dataset.ccEdit)) {
+      ccRefresh();
+    }
+  });
 
   const statusEl = root.querySelector<HTMLElement>("#set-ffmpeg-status")!;
   // Mac は配布元が違い (1 ファイルの GPL 版)、FLAC は OS の機能で変換できる

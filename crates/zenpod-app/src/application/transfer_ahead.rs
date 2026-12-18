@@ -66,8 +66,8 @@ impl Ahead {
         let is_audio = audio.iter().map(Option::is_some).collect();
         let audio = Arc::new(audio);
         for _ in 0..workers {
-            let (shared, audio, session, ffmpeg, cancel) =
-                (shared.clone(), audio.clone(), session.clone(), ffmpeg.clone(), cancel.clone());
+            let (shared, audio, session, ffmpeg, cancel, opts) =
+                (shared.clone(), audio.clone(), session.clone(), ffmpeg.clone(), cancel.clone(), opts.clone());
             std::thread::spawn(move || {
                 // 途中で panic しても、書き込む側が待ち続けないように数を減らす
                 let _alive = WorkerGuard(shared.clone());

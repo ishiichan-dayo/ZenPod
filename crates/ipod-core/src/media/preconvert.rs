@@ -11,7 +11,7 @@ use crate::domain::audio::ConvertTarget;
 use crate::error::Result;
 
 /// 変換のしかた (`Library::conversion_plan` が作る)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversionPlan {
     pub target: ConvertTarget,
     pub(crate) sample_rate: u32,
@@ -22,8 +22,8 @@ pub struct ConversionPlan {
 impl ConversionPlan {
     /// 一時ファイルへ変換する。失敗したら一時ファイルは残さない。`abort` が true を返したら ffmpeg を止める (転送を取り消したとき)
     pub fn run(&self, src: &Path, ffmpeg: Option<&Path>, abort: &(dyn Fn() -> bool + Sync)) -> Result<Preconverted> {
-        let pre = Preconverted { path: temp_path(self.target.ext())?, plan: *self };
-        crate::ipod::convert_for_transfer(src, &pre.path, self.target, self.sample_rate, self.afconvert, ffmpeg, abort)?;
+        let pre = Preconverted { path: temp_path(self.target.ext())?, plan: self.clone() };
+        crate::ipod::convert_for_transfer(src, &pre.path, &self.target, self.sample_rate, self.afconvert, ffmpeg, abort)?;
         Ok(pre)
     }
 }

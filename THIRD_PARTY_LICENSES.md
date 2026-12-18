@@ -1548,7 +1548,7 @@ express Statement of Purpose.
 
 ---
 
-- **cookie** 0.18.2 (MIT OR Apache-2.0; used under MIT) — https://github.com/SergioBenitez/cookie-rs
+- **cookie** 0.18.4 (MIT OR Apache-2.0; used under MIT) — https://github.com/SergioBenitez/cookie-rs
 
 ```text
 Copyright (c) 2017 Sergio Benitez

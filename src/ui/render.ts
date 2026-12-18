@@ -4,7 +4,7 @@ import { detectLang, lang, setLang, t as tr, translateStatic } from "../i18n";
 import { invoke } from "../infra/tauri";
 import { analyticsIpod } from "../app/analytics";
 import { isPodView } from "../app/podcasts";
-import { isVisualView } from "../app/visual";
+import { isPcVisual, isVisualView } from "../app/visual";
 import { computeRows } from "../app/rows";
 import { isLibraryView, isPcView } from "../app/selectors";
 import { $, state } from "../app/state";
@@ -29,7 +29,7 @@ import { renderBackButton } from "./nav-history";
 /** 今の表示がまだ出せるか (iPod の曲・PC・ポッドキャスト・動画と写真 (iPod があるとき)・プレイリスト) */
 function viewValid(s: Snapshot | null): boolean {
   // iPod が無いときのライブラリは「すべて」だけ (ミュージックなどはサイドバーに出さない)
-  return state.view === "library" || (isLibraryView() && !!s) || isPcView() || isPodView() || (isVisualView() && !!s) || !!s?.playlists.some((p) => p.id === state.view);
+  return state.view === "library" || (isLibraryView() && !!s) || isPcView() || isPcVisual() || isPodView() || (isVisualView() && !!s) || !!s?.playlists.some((p) => p.id === state.view);
 }
 
 export function applySnapshot(s: Snapshot | null) {

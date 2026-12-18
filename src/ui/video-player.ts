@@ -22,7 +22,9 @@ interface VideoPlan {
 /** 先まで読んでおく長さ (秒)。これより先は、再生が進むまで読まない */
 const AHEAD_SEC = 30;
 
+/** iPod の動画は ID、PC の登録フォルダの動画 ("pc:<場所>") は場所で */
 function videoUrl(id: string): string {
+  if (id.startsWith("pc:")) return `${mediaBase()}pcvideo?p=${encodeURIComponent(id.slice(3))}`;
   return `${mediaBase()}video/${id}`;
 }
 

@@ -2,6 +2,8 @@
 
 import { t as tr } from "../i18n";
 import { listen } from "../infra/tauri";
+import { PC_PHOTO, PC_VIDEO, forgetPcMedia, isPcVisual, pcVisualFolder, pcVisualFolders, setPcMediaCount } from "../app/visual";
+import type { PcMediaCount } from "../app/visual";
 import { currentPcFolder, currentPcFolders, isPcAll, onIpodIndex, writable } from "../app/selectors";
 import { state } from "../app/state";
 import { rankCache } from "../domain/track-order";
@@ -66,6 +68,11 @@ export function folderName(path: string): string {
 let pcScanQueue: Promise<void> = Promise.resolve();
 const pcScanPending = new Set<string>();
 
+/** そのフォルダを読む順番を待っているか読んでいる最中 */
+export function pcScanPendingFor(folder: string): boolean {
+  return pcScanPending.has(folder);
+}
+
 export function scanPcFolder(folder: string): Promise<void> {
   if (pcScanPending.has(folder)) return pcScanQueue;
   pcScanPending.add(folder);
@@ -80,7 +87,24 @@ function setPcFolderTracks(folder: string, tracks: Track[]) {
   rankCache.clear();
 }
 
+/**
+ * 走査で分かった動画・写真の数 (曲のタグを読む前に届く)。曲の無いフォルダを開いていたら、動画か写真を出す。
+ * 動画・写真を出していれば読み直す
+ */
+let pcMediaListening: Promise<unknown> | null = null;
+function listenPcMedia() {
+  pcMediaListening ??= listen<{ folder: string } & PcMediaCount>("pc-media", (ev) => {
+    const { folder, videos, photos, audio } = ev.payload;
+    setPcMediaCount(folder, { videos, photos, audio });
+    if (state.view === `pc:${folder}` && !audio && (videos || photos)) return selectView((videos ? PC_VIDEO : PC_PHOTO) + folder);
+    if (isPcVisual() && pcVisualFolders().includes(folder)) renderAll();
+    else renderSidebar();
+  });
+  return pcMediaListening;
+}
+
 async function doScanPcFolder(folder: string) {
+  await listenPcMedia();
   state.pc.scanning = folder;
   state.pc.progress = "";
   // 前回の一覧をすぐ出す (NAS などで、フォルダをたどり直すのに時間がかかるので。配布リポジトリの Issue #16)。
@@ -132,9 +156,10 @@ export async function removePcFolder(folder: string) {
   if (!(await callOk("remove_pc_folder", { path: folder }))) return;
   state.pc.folders = state.pc.folders.filter((f) => f !== folder);
   state.pc.tracks.delete(folder);
+  forgetPcMedia(folder);
   rememberPcFolders();
-  if (currentPcFolder() === folder || (isPcAll() && !state.pc.folders.length)) selectView("library");
-  else if (isPcAll()) renderAll();
+  if (currentPcFolder() === folder || pcVisualFolder() === folder || ((isPcAll() || isPcVisual()) && !state.pc.folders.length)) selectView("library");
+  else if (isPcAll() || isPcVisual()) renderAll();
   else renderSidebar();
 }
 
@@ -280,9 +305,13 @@ export function pcMenuItems(ids: string[]): MenuItem[] {
 
 /** 曲のファイルを、入っているフォルダを開いて見せるメニューの項目 (PC の曲と Rockbox の曲) */
 export function revealMenuItem(id: string): MenuItem {
+  return { label: revealLabel(), action: () => void callOk("reveal_track", { id }) };
+}
+
+/** 「エクスプローラーで表示」/「Finder で表示」/「フォルダで表示」 */
+export function revealLabel(): string {
   const ua = navigator.userAgent;
-  const label = ua.includes("Windows") ? tr("エクスプローラーで表示") : ua.includes("Mac") ? tr("Finder で表示") : tr("フォルダで表示");
-  return { label, action: () => void callOk("reveal_track", { id }) };
+  return ua.includes("Windows") ? tr("エクスプローラーで表示") : ua.includes("Mac") ? tr("Finder で表示") : tr("フォルダで表示");
 }
 
 /** PC の曲のアートワークのメニュー (元のファイルに埋め込む) */

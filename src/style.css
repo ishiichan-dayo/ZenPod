@@ -596,8 +596,10 @@ body {
   color: var(--accent);
   font-weight: 600;
 }
-/* サイドバーのビデオの下の行 (種類・番組・アーティスト)。1 段 24px 字下げして、アイコンを親の名前の頭にそろえる */
-.main-side .side-item[data-vnode] {
+/* サイドバーのビデオの下の行 (種類・番組・アーティスト) と、PC のフォルダの下の行 (ミュージック・ビデオ・写真)。
+   1 段 24px 字下げして、アイコンを親の名前の頭にそろえる */
+.main-side .side-item[data-vnode],
+.main-side .side-item.pc-sub {
   padding-left: calc(8px + var(--depth, 0) * 24px);
 }
 /* 子のある行は、マウスを乗せるとアイコンが開け閉めの印 (サイドバーの塊の見出しと同じ ⌄。閉じると右向き) に替わる */
@@ -6360,6 +6362,10 @@ body.sec-reordering * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 長い一覧の下の端の印 (見えるところに近づいたら続きを足す) */
+.vis-more {
+  height: 1px;
 }
 .vis-grid {
   flex: 1;

@@ -104,6 +104,12 @@ pub fn run() {
             pc::reorder_pc_folders,
             pc::scan_music_folder,
             pc::cached_music_folder,
+            pc::cached_pc_videos,
+            pc::pc_videos,
+            pc::pc_photos,
+            pc::pc_video_thumb,
+            pc::pc_photo_thumb,
+            pc::reveal_pc_media,
             settings::install_ffmpeg,
             settings::cancel_ffmpeg_install,
             settings::uninstall_ffmpeg,
@@ -175,8 +181,11 @@ pub fn run() {
             platform::initial_lang(app.handle());
             platform::watch_startup(app.handle());
             state.zen.devices.watch_usb();
-            let thumbs = state.thumbs.clone();
-            std::thread::spawn(move || thumbs.prune());
+            let (thumbs, media_thumbs) = (state.thumbs.clone(), state.media_thumbs.clone());
+            std::thread::spawn(move || {
+                thumbs.prune();
+                media_thumbs.prune();
+            });
             #[cfg(windows)]
             platform::watch_webview_crash(app.handle());
             Ok(())

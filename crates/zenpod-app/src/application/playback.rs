@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use ipod_core::{media, t};
 
 use super::ffmpeg::Ffmpeg;
+use super::pc_visual::PcVisual;
 use super::ports::Transcoder;
 use super::prefs::Prefs;
 use super::session::LibrarySession;
@@ -21,6 +22,10 @@ pub enum AudioTarget {
     Pc(PathBuf),
     /// iPod の動画 (WebView がそのまま再生できるもの。それ以外は `VideoPlayer` が変換して流す)
     Video(String),
+    /// PC の登録フォルダの動画 (`Video` と同じく、そのまま再生できるもの)
+    PcVideo(PathBuf),
+    /// PC の登録フォルダの写真 (大きく見るとき。WebView が表示できない形式は JPEG にして)
+    PcPhoto(PathBuf),
 }
 
 /// 返す内容。HTTP の応答にするのは呼んだ側
@@ -42,6 +47,7 @@ pub struct Playback {
     ffmpeg: Arc<Ffmpeg>,
     prefs: Arc<Prefs>,
     transcoder: Arc<dyn Transcoder>,
+    pc_visual: Arc<PcVisual>,
     /// 再生用に変換した直近の 2 曲 (曲の場所, FLAC)。メモリ上だけに置き、ディスクには書かない。
     /// 2 曲覚えるのは、Linux の再生 (media_server) が曲全体を塊ごとに頼むときに、前の曲の残りの要求と次の曲の要求が
     /// 入れ違っても、そのたびに変換し直さないため
@@ -49,8 +55,8 @@ pub struct Playback {
 }
 
 impl Playback {
-    pub fn new(session: Arc<LibrarySession>, ffmpeg: Arc<Ffmpeg>, prefs: Arc<Prefs>, transcoder: Arc<dyn Transcoder>) -> Self {
-        Playback { session, ffmpeg, prefs, transcoder, converted: Mutex::default() }
+    pub fn new(session: Arc<LibrarySession>, ffmpeg: Arc<Ffmpeg>, prefs: Arc<Prefs>, transcoder: Arc<dyn Transcoder>, pc_visual: Arc<PcVisual>) -> Self {
+        Playback { session, ffmpeg, prefs, transcoder, pc_visual, converted: Mutex::default() }
     }
 
     /// `range` は HTTP の Range ヘッダーの値。ファイルの読み込みや変換に時間がかかるので画面と別のスレッドで呼ぶ
@@ -79,6 +85,26 @@ impl Playback {
                     return AudioReply::fail(404, t!("動画のファイルが見つかりません"));
                 };
                 return Self::serve_file(&p, "video/mp4", range);
+            }
+            AudioTarget::PcVideo(p) => {
+                return match self.pc_visual.location(&p.to_string_lossy()) {
+                    Ok(p) => Self::serve_file(&p, "video/mp4", range),
+                    Err(e) => AudioReply::fail(403, e.to_string()),
+                };
+            }
+            AudioTarget::PcPhoto(p) => {
+                let photo = match self.pc_visual.photo_bytes(&p) {
+                    Ok(b) => b,
+                    Err(e) => return AudioReply::fail(403, e.to_string()),
+                };
+                let total = photo.bytes.len() as u64;
+                if total == 0 {
+                    return AudioReply::fail(404, "empty file".into());
+                }
+                let Some((start, end)) = byte_range::resolve(range, total) else {
+                    return AudioReply::Unsatisfiable { total };
+                };
+                return AudioReply::Partial { mime: photo.mime, start, end, total, body: photo.bytes[start as usize..=end as usize].to_vec() };
             }
         };
         if !path.is_file() {

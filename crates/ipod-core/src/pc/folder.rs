@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::media;
 
+pub use super::visual::{FileStat, MediaFiles};
+
 /// PC のフォルダ内の曲 (一覧表示用)
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -99,15 +101,21 @@ pub fn audio_files(root: &Path) -> Vec<PathBuf> {
 /// `audio_files` と同じ。更新日時と大きさも、フォルダを読んだときの情報から返す
 /// (Windows はフォルダを読むときに一緒に返るので、ファイルごとに問い合わせない。2 万曲で約 0.66 秒 → ほぼ 0)
 fn audio_files_with_stat(root: &Path, threads: usize) -> Vec<(PathBuf, std::time::SystemTime, u64)> {
+    walk_files(root, threads, &media::is_audio_file)
+}
+
+/// フォルダの中の `keep` に合うファイル (サブフォルダ含む、パス順)。更新日時と大きさはフォルダを読んだときの情報から。
+/// 隠しファイル・隠しフォルダは除く
+fn walk_files(root: &Path, threads: usize, keep: &(dyn Fn(&Path) -> bool + Sync)) -> Vec<FileStat> {
     let mut files: Vec<_> = if threads > 1 {
-        walk_parallel(root, threads)
+        walk_parallel(root, threads, keep)
     } else {
         walkdir::WalkDir::new(root)
             .follow_links(true)
             .into_iter()
             .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
             .flatten()
-            .filter(|e| e.file_type().is_file() && media::is_audio_file(e.path()))
+            .filter(|e| e.file_type().is_file() && keep(e.path()))
             .map(|e| {
                 let m = e.metadata().ok();
                 let modified = m.as_ref().and_then(|m| m.modified().ok()).unwrap_or(std::time::UNIX_EPOCH);
@@ -122,7 +130,7 @@ fn audio_files_with_stat(root: &Path, threads: usize) -> Vec<(PathBuf, std::time
 
 /// `audio_files_with_stat` を、いくつかのフォルダを同時に読んで行う (ネットワーク上のフォルダ用)。
 /// 隠しファイル・隠しフォルダは除く。リンクの先のフォルダもたどる (同じフォルダは 1 回だけ)。順は決まらない
-fn walk_parallel(root: &Path, threads: usize) -> Vec<(PathBuf, std::time::SystemTime, u64)> {
+fn walk_parallel(root: &Path, threads: usize, keep: &(dyn Fn(&Path) -> bool + Sync)) -> Vec<FileStat> {
     use std::collections::HashSet;
     use std::sync::{Condvar, Mutex};
     struct Queue {
@@ -172,7 +180,7 @@ fn walk_parallel(root: &Path, threads: usize) -> Vec<(PathBuf, std::time::System
                                         }
                                     }
                                 }
-                                Ok(m) if m.is_file() && media::is_audio_file(&path) => {
+                                Ok(m) if m.is_file() && keep(&path) => {
                                     let (modified, size) = stat(&m);
                                     files.push((path, modified, size));
                                 }
@@ -180,7 +188,7 @@ fn walk_parallel(root: &Path, threads: usize) -> Vec<(PathBuf, std::time::System
                             }
                         } else if ft.is_dir() {
                             dirs.push(path);
-                        } else if ft.is_file() && media::is_audio_file(&path) {
+                        } else if ft.is_file() && keep(&path) {
                             let (modified, size) = e.metadata().map(|m| stat(&m)).unwrap_or((std::time::UNIX_EPOCH, 0));
                             files.push((path, modified, size));
                         }
@@ -302,6 +310,54 @@ pub fn scan_streaming(
     Ok(scan_cached(files, cache_path, None, None, Reading { threads: readers, report_cached: false }, progress, on_read))
 }
 
+/// `scan_streaming` と同じ。同じ走査で動画と写真の候補も集め、曲のタグを読む前に `on_media` に渡す (配布リポジトリの Issue #34)。
+/// .mp4 / .webm は映像があれば動画、無ければ曲 (`visual::split_videos`、結果は `video_cache` に覚える)。
+/// 写真は曲の無いフォルダの画像だけ (曲のフォルダの画像はジャケット)
+pub fn scan_with_media(
+    root: &Path,
+    cache_path: Option<&Path>,
+    video_cache: Option<&Path>,
+    progress: impl Fn(usize, usize) + Sync,
+    on_media: impl FnOnce(&MediaFiles),
+    on_read: impl Fn(&PcTrack) + Sync,
+) -> Result<(Vec<PcTrack>, MediaFiles)> {
+    let (audio, found) = collect_media(root, video_cache)?;
+    on_media(&found);
+    let readers = if super::netfs::is_network_path(root) { 16 } else { 4 };
+    let tracks = scan_cached(audio, cache_path, None, None, Reading { threads: readers, report_cached: false }, progress, on_read);
+    Ok((tracks, found))
+}
+
+/// 動画と写真の候補だけ (曲のタグは読まない)。曲の読み込みの前にビデオ・写真の画面を開いたとき
+pub fn media_files(root: &Path, video_cache: Option<&Path>) -> Result<MediaFiles> {
+    Ok(collect_media(root, video_cache)?.1)
+}
+
+/// フォルダをたどって、曲の候補と動画・写真の候補に分ける
+fn collect_media(root: &Path, video_cache: Option<&Path>) -> Result<(Vec<FileStat>, MediaFiles)> {
+    if !root.is_dir() {
+        return Err(Error::Other(t!("フォルダが見つかりません: {p}", p = root.display())));
+    }
+    let remote = super::netfs::is_network_path(root);
+    let walkers = if remote { 8 } else { 1 };
+    let all = walk_files(root, walkers, &|p| {
+        media::is_audio_file(p) || media::video::has_video_ext(p) || media::photo::is_photo_file(p)
+    });
+    let (mut audio, mut videos, mut images) = (Vec::new(), Vec::new(), Vec::new());
+    for f in all {
+        if media::is_audio_file(&f.0) {
+            audio.push(f);
+        } else if media::video::has_video_ext(&f.0) {
+            videos.push(f);
+        } else {
+            images.push(f);
+        }
+    }
+    super::visual::split_videos(&mut audio, &mut videos, video_cache, if remote { 16 } else { 4 });
+    let found = MediaFiles { photos: super::visual::photo_files(images, &audio), videos, audio: audio.len() };
+    Ok((audio, found))
+}
+
 /// 前回読んだときのキャッシュにある、`root` の中の曲 (フォルダをたどらず、ファイルも開かない。場所の順)。
 /// フォルダを開いたときにすぐ出す一覧で、消えた・増えた・変わった曲は続く `scan` で分かる
 pub fn cached_folder_tracks(root: &Path, cache_path: &Path) -> Vec<PcTrack> {
@@ -412,7 +468,7 @@ fn save_cache(cache_path: Option<&Path>, cache: &HashMap<String, CacheEntry>) {
 
 /// `files` のうち、タグのキャッシュに覚えたときと更新日時・大きさが同じ曲 (タグは読まない・曲のファイルを開かない)。
 /// `files` と同じ順で、キャッシュに無い・変わった曲は None。`root` は `scan_device_files_streaming` と同じ
-pub fn cached_device_tracks(files: &[(PathBuf, std::time::SystemTime, u64)], cache_path: &Path, root: &Path) -> Vec<Option<PcTrack>> {
+pub fn cached_device_tracks(files: &[FileStat], cache_path: &Path, root: &Path) -> Vec<Option<PcTrack>> {
     let cache = load_cache(Some(cache_path));
     files
         .iter()
@@ -870,5 +926,48 @@ mod tests {
         assert!(c.is_file() && !a.exists());
         let _ = fs::remove_dir_all(&dir);
     }
-}
 
+    /// 曲・動画・写真が混ざったフォルダ: 映像のある .mp4 は動画 (曲の一覧に出さない)、音声だけの .mp4 は曲。
+    /// 写真は曲の無いフォルダの画像だけ。2 回目は .mp4 の中身を見直さない (動画のキャッシュ)
+    #[test]
+    fn mixed_folder_splits_media() {
+        let Some(ff) = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join("ffmpeg")).find(|f| f.is_file())) else {
+            eprintln!("ffmpeg が無いので飛ばす");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("lib");
+        for d in ["music", "camera", "movies"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let make = |out: &Path, video: bool| {
+            let mut c = std::process::Command::new(&ff);
+            c.args(["-v", "error", "-y"]);
+            if video {
+                c.args(["-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=1", "-c:v", "mpeg4"]);
+            }
+            c.args(["-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac"]).arg(out);
+            assert!(c.status().unwrap().success());
+        };
+        make(&root.join("music/01 song.mp4"), false);
+        make(&root.join("camera/VID_1.mp4"), true);
+        make(&root.join("movies/Film.m4v"), true);
+        fs::write(root.join("music/cover.jpg"), b"x").unwrap();
+        fs::write(root.join("music/booklet.jpg"), b"x").unwrap();
+        fs::write(root.join("camera/IMG_1.jpg"), b"x").unwrap();
+        let cache = dir.path().join("tracks.json");
+        let vcache = dir.path().join("videos.json");
+        let mut seen = None;
+        let (tracks, media) = scan_with_media(&root, Some(&cache), Some(&vcache), |_, _| {}, |m| seen = Some(m.clone()), |_| {}).unwrap();
+        let names = |v: &[FileStat]| v.iter().map(|f| f.0.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(tracks.iter().map(|t| t.title.clone()).collect::<Vec<_>>(), vec!["01 song"]);
+        assert_eq!(names(&media.videos), vec!["VID_1.mp4", "Film.m4v"]);
+        assert_eq!(names(&media.photos), vec!["IMG_1.jpg"], "カメラのフォルダの写真は出す (動画の .mp4 は曲ではない)");
+        assert_eq!(names(&seen.unwrap().videos), names(&media.videos), "タグを読む前に知らせる");
+        let (_, again) = scan_with_media(&root, Some(&cache), Some(&vcache), |_, _| {}, |_| {}, |_| {}).unwrap();
+        assert_eq!(names(&again.videos), names(&media.videos));
+        let (list, todo) = super::super::visual::known_videos(&root, &media.videos, Some(&vcache));
+        assert_eq!(todo, vec![1], "MP4 の情報は中身を見たときに覚えた (.m4v はまだ)");
+        assert!(list[0].duration_ms >= 900);
+    }
+}

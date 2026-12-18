@@ -19,7 +19,7 @@ import { applySnapshot } from "./render";
 import { renderRows } from "./rows";
 import { renderSidebar } from "./sidebar";
 import { artSize, artSizeHtml, bindArtSize } from "./art-size";
-import { albumChain, isPhotoView, isVideoView, vis } from "../app/visual";
+import { albumChain, isPcVisual, isPhotoView, isVideoView, vis } from "../app/visual";
 import { reloadVisual } from "./visual";
 
 /** ファイルを選ぶときの種類 */
@@ -32,7 +32,7 @@ const PICK_KINDS = {
 
 /** 写真の表示でアルバムを開いていれば、その場所 ("旅行/2024"。落とした写真をそのアルバムに入れる) */
 export function dropPhotoAlbum(): string | null {
-  if (!isPhotoView() || !vis.album) return null;
+  if (!isPhotoView() || isPcVisual() || !vis.album) return null;
   const chain = albumChain(vis.album);
   return chain.length ? chain.map((a) => a.name).join("/") : null;
 }
@@ -43,7 +43,7 @@ export function dropPhotoAlbum(): string | null {
  * すべてのビデオ・ほかの表示では指定しない (動画のタグのまま)
  */
 export function dropVideoPlacement(): { kind?: string; show?: string; artist?: string } {
-  if (!isVideoView()) return {};
+  if (!isVideoView() || isPcVisual()) return {};
   const node = vis.videoNode;
   const val = node.slice(2);
   if (node.startsWith("k:")) return { kind: val };
@@ -89,6 +89,8 @@ export async function startTransfer(
   convertAllTo: string | null | undefined = alwaysConvertTo(),
   // 重複をアルバム単位で判断するか (省略すると設定)。ポッドキャストの同期・プレイリストの取り込みでは使わない
   byAlbum: boolean = duplicatesByAlbum(),
+  // 写真を入れる iPod のアルバム ("旅行/2024")。省略すると写真の表示で開いているアルバム (PC の写真はそのアルバムの名前)
+  photoAlbum: string | null = dropPhotoAlbum(),
 ): Promise<boolean> {
   if (!state.snap) {
     toast(tr("iPod を接続してください"));
@@ -102,8 +104,9 @@ export async function startTransfer(
     toast(tr("転送中です。完了後にもう一度ドロップしてください"), "error");
     return false;
   }
-  // 初めての転送: これからの転送で埋め込み画像を縮小するかと、その大きさを選んでもらう (1 回だけ。設定の「アートワーク」で変えられる)
-  if (getStored("shrinkArtworkAsked") !== "1" && !(await askShrinkArtwork())) return false;
+  // 初めての転送: これからの転送で埋め込み画像を縮小するかと、その大きさを選んでもらう (1 回だけ。設定の「アートワーク」で変えられる)。
+  // ビデオ・写真の画面から送るときは曲の話なので聞かず、次に曲を送るときに聞く
+  if (getStored("shrinkArtworkAsked") !== "1" && !isVideoView() && !isPhotoView() && !(await askShrinkArtwork())) return false;
   // iPod OS は再生できない形式を変換して送る。変換がある転送では、変換先を確かめてもらう (「次回から確認しない」まで)。
   // 「変換して転送」は形式を選んだばかりなので聞かない (設定の「いつも変換する」も形式を選んであるので聞かない)
   if (!isRockbox() && !convertAllTo && pref("confirmConvert")) {
@@ -127,7 +130,7 @@ export async function startTransfer(
       convertAllTo: convertAllTo ?? undefined,
       duplicatesByAlbum: byAlbum,
       videoSize: getStored("videoSize") ?? "640",
-      photoAlbum: dropPhotoAlbum(),
+      photoAlbum,
       videoPlacement: dropVideoPlacement(),
     },
   });

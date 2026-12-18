@@ -1275,5 +1275,11 @@
   "次のアルバムは iPod にあったので、選んだ曲で上書きしていました。中止したので途中までで、今回送らなかった曲は消していません。": "These albums were already on your iPod and were being replaced with the songs you chose. The transfer was stopped partway, so songs you didn't send weren't deleted.",
   "曲の一覧のアーティスト名・アルバム名を押すと、その一覧へ移る": "Click an artist or album name in the song list to go to it",
   "戻る (⌘ [)": "Back (⌘ [)",
-  "戻る (Alt + ←)": "Back (Alt + ←)"
+  "戻る (Alt + ←)": "Back (Alt + ←)",
+  "このフォルダには動画がありません": "This folder has no videos",
+  "このフォルダには写真がありません": "This folder has no photos",
+  "PC のすべての動画": "All Videos on PC",
+  "PC のすべての写真": "All Photos on PC",
+  "{n} 枚の写真を転送": "Transfer {n} Photo|Transfer {n} Photos",
+  "登録したフォルダの動画・写真ではありません": "This isn't a video or photo in a registered folder"
 }

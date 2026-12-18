@@ -429,13 +429,6 @@ fn ask_removal(events: &Arc<dyn EventSink>, answer: &RemovalAnswer, cancel: &Ato
     }
 }
 
-/// ジャケットとして置かれている画像の名前 (曲のフォルダの cover.jpg など。写真としては送らない)
-fn is_cover_name(path: &Path) -> bool {
-    let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-    ["cover", "folder", "front", "albumart", "albumartsmall", "back", "thumb"].iter().any(|n| stem == *n || stem.starts_with(&format!("{n}_")))
-        || stem.starts_with("albumart_")
-}
-
 /// ドロップされたファイル / フォルダを、送れるもの (曲・動画・写真) に分ける。
 /// フォルダの中の画像は、曲の無いフォルダのものだけ写真にする (曲のフォルダの画像はジャケット)。
 /// アルバムは、落としたフォルダからの場所 ("旅行" / 中のフォルダなら "旅行/2024")。Rockbox は階層のまま、iPod OS は 1 つの名前にする
@@ -465,7 +458,7 @@ fn expand_paths(paths: &[String]) -> Vec<Item> {
             match classify(f) {
                 Some(Item::Photo { path, .. }) => {
                     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-                    if audio_dirs.contains(&dir) || is_cover_name(&path) {
+                    if audio_dirs.contains(&dir) || media::photo::is_cover_name(&path) {
                         continue;
                     }
                     let base = p.parent().unwrap_or(&p);

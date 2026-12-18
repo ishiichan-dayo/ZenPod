@@ -19,6 +19,60 @@ pub fn is_photo_file(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| PHOTO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// ジャケットとして置かれている画像の名前 (曲のフォルダの cover.jpg など)。写真としては扱わない・送らない
+pub fn is_cover_name(path: &Path) -> bool {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    ["cover", "folder", "front", "albumart", "albumartsmall", "back", "thumb"].iter().any(|n| stem == *n || stem.starts_with(&format!("{n}_")))
+        || stem.starts_with("albumart_")
+}
+
+/// WebView がそのまま表示できる形式なら、その MIME タイプ (HEIC・TIFF などは JPEG にしてから見せる)
+pub fn web_mime(path: &Path) -> Option<&'static str> {
+    Some(match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        _ => return None,
+    })
+}
+
+/// 画像のファイルを読んで向きを直す。image で読めない形式 (HEIC など) は ffmpeg で PNG にしてから
+fn open_image(path: &Path, ffmpeg: Option<&Path>) -> Option<DynamicImage> {
+    let bytes = std::fs::read(path).ok()?;
+    match decode(&bytes).ok()? {
+        Some((img, _)) => Some(img),
+        None => {
+            let png = super::video::decode_image_with_ffmpeg(ffmpeg?, path)?;
+            Some(decode(&png).ok()??.0)
+        }
+    }
+}
+
+/// 一覧に出す縮小画像 (JPEG)。枠いっぱいに切り抜いて出すので、短い辺を `short` px にする (長い辺は 3 倍まで)
+pub fn thumbnail(path: &Path, ffmpeg: Option<&Path>, short: u32) -> Option<Vec<u8>> {
+    let img = open_image(path, ffmpeg)?;
+    let (w, h) = (img.width().max(1), img.height().max(1));
+    let scale = (short as f64 / w.min(h) as f64).min((short * 3) as f64 / w.max(h) as f64);
+    let img = if scale < 1.0 { img.thumbnail(((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1)) } else { img };
+    to_jpeg(&img, 82)
+}
+
+/// 大きく見るための画像 (長い辺が `max` px までの JPEG)。WebView がそのまま表示できない形式に使う
+pub fn viewable_jpeg(path: &Path, ffmpeg: Option<&Path>, max: u32) -> Option<Vec<u8>> {
+    let img = open_image(path, ffmpeg)?;
+    let img = if img.width() > max || img.height() > max { img.thumbnail(max, max) } else { img };
+    to_jpeg(&img, 88)
+}
+
+/// 画像のデータを、長い辺が `max` px までの JPEG にする (動画に埋め込まれた画像を一覧に出すとき)
+pub fn shrink_bytes(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
+    let (img, _) = decode(bytes).ok()??;
+    let img = if img.width() > max || img.height() > max { img.thumbnail(max, max) } else { img };
+    to_jpeg(&img, 82)
+}
+
 pub struct LoadedPhoto {
     /// 向きを直した画像
     pub image: DynamicImage,

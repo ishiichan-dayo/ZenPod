@@ -37,6 +37,7 @@ impl World {
             dirs,
             prefs: Arc::new(MemoryPrefs::default()),
             thumbs: Arc::new(NoThumbs),
+            media_thumbs: Arc::new(NoThumbs),
             aliases: Arc::new(MemoryAliases::default()),
             transcoder: Arc::new(NoTranscoder),
             online: catalog.clone(),

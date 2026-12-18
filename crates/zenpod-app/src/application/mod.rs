@@ -8,6 +8,7 @@ pub mod events;
 pub mod ffmpeg;
 pub mod pc_artwork;
 pub mod pc_library;
+pub mod pc_visual;
 pub mod playback;
 pub mod playlists;
 pub mod podcasts;
@@ -36,6 +37,8 @@ pub struct Deps {
     pub dirs: Arc<dyn AppDirs>,
     pub prefs: Arc<dyn PrefsStore>,
     pub thumbs: Arc<dyn ThumbStore>,
+    /// PC のフォルダの動画・写真の一覧の画像
+    pub media_thumbs: Arc<dyn ThumbStore>,
     pub aliases: Arc<dyn AliasStore>,
     pub transcoder: Arc<dyn Transcoder>,
     pub online: Arc<dyn OnlineCatalog>,
@@ -57,6 +60,7 @@ pub struct ZenPod {
     pub aliases: aliases::Aliases,
     pub rockbox: rockbox::Rockbox,
     pub pc: pc_library::PcLibrary,
+    pub pc_visual: Arc<pc_visual::PcVisual>,
     pub playback: playback::Playback,
     pub details: details::Details,
     pub podcasts: podcasts::Podcasts,
@@ -68,11 +72,12 @@ pub use session::LibrarySession;
 
 impl ZenPod {
     pub fn new(deps: Deps) -> Self {
-        let Deps { events, dirs, prefs, thumbs, aliases, transcoder, online, ffmpeg_installer, podcast_source } = deps;
+        let Deps { events, dirs, prefs, thumbs, media_thumbs, aliases, transcoder, online, ffmpeg_installer, podcast_source } = deps;
         let session = Arc::new(LibrarySession::new(events.clone()));
         let prefs = Arc::new(prefs::Prefs::new(prefs));
         let ffmpeg = Arc::new(ffmpeg::Ffmpeg::new(dirs.clone(), ffmpeg_installer, events.clone(), transcoder.clone(), prefs.clone()));
         let pc_artwork = Arc::new(pc_artwork::PcArtwork::new(prefs.clone(), thumbs));
+        let pc_visual = Arc::new(pc_visual::PcVisual::new(prefs.clone(), dirs.clone(), events.clone(), ffmpeg.clone(), media_thumbs));
         ZenPod {
             devices: devices::Devices::new(session.clone(), dirs.clone(), events.clone()),
             transfer: transfer::Transfer::new(session.clone(), ffmpeg.clone(), pc_artwork.clone(), events.clone()),
@@ -83,11 +88,12 @@ impl ZenPod {
             aliases: aliases::Aliases::new(session.clone(), aliases, online.clone(), events.clone()),
             rockbox: rockbox::Rockbox::new(session.clone()),
             podcasts: podcasts::Podcasts::new(dirs.clone(), podcast_source, events.clone(), pc_artwork.clone()),
-            pc: pc_library::PcLibrary::new(prefs.clone(), pc_artwork, online, dirs, events),
-            playback: playback::Playback::new(session.clone(), ffmpeg.clone(), prefs.clone(), transcoder),
+            pc: pc_library::PcLibrary::new(prefs.clone(), pc_artwork, pc_visual.clone(), online, dirs, events),
+            playback: playback::Playback::new(session.clone(), ffmpeg.clone(), prefs.clone(), transcoder, pc_visual.clone()),
             details: details::Details::new(session.clone(), prefs.clone()),
             visual: visual::Visual::new(session.clone(), ffmpeg.clone()),
-            video_player: video_play::VideoPlayer::new(session.clone(), ffmpeg.clone()),
+            video_player: video_play::VideoPlayer::new(session.clone(), ffmpeg.clone(), pc_visual.clone()),
+            pc_visual,
             session,
             prefs,
             ffmpeg,

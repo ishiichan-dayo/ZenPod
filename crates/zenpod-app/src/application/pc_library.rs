@@ -12,6 +12,7 @@ use serde::Deserialize;
 use super::artwork::{prepared, EmbeddedArt};
 use super::events::{AppEvent, ArtworkProgress, Count, PcScanTracks};
 use super::pc_artwork::PcArtwork;
+use super::pc_visual::PcVisual;
 use super::ports::{AppDirs, EventSink, OnlineCatalog};
 use super::prefs::Prefs;
 use crate::error::{AppError, AppResult};
@@ -33,6 +34,7 @@ pub struct PcRename {
 pub struct PcLibrary {
     prefs: Arc<Prefs>,
     artwork: Arc<PcArtwork>,
+    visual: Arc<PcVisual>,
     online: Arc<dyn OnlineCatalog>,
     dirs: Arc<dyn AppDirs>,
     events: Arc<dyn EventSink>,
@@ -42,11 +44,12 @@ impl PcLibrary {
     pub fn new(
         prefs: Arc<Prefs>,
         artwork: Arc<PcArtwork>,
+        visual: Arc<PcVisual>,
         online: Arc<dyn OnlineCatalog>,
         dirs: Arc<dyn AppDirs>,
         events: Arc<dyn EventSink>,
     ) -> Self {
-        PcLibrary { prefs, artwork, online, dirs, events }
+        PcLibrary { prefs, artwork, visual, online, dirs, events }
     }
 
     /// 曲のタグのキャッシュの場所。v2: 作曲者を追加、v3: リリースの種類を追加 (古いキャッシュは使わず読み直す)
@@ -68,7 +71,8 @@ impl PcLibrary {
     }
 
     /// 登録フォルダ (サブフォルダ含む) の曲を読み取る。前回から変わっていないファイルはキャッシュを使う。
-    /// 新しく読めた曲は、少しずつ (0.3 秒ごと) `PcScanTracks` で知らせる
+    /// 新しく読めた曲は、少しずつ (0.3 秒ごと) `PcScanTracks` で知らせる。
+    /// 同じ走査で動画と写真の候補も集め、曲のタグを読む前に数を `PcMedia` で知らせる (配布リポジトリの Issue #34)
     pub fn scan(&self, path: &str) -> AppResult<Vec<PcTrack>> {
         self.check_registered(path)?;
         let cache = self.cache_path();
@@ -81,16 +85,19 @@ impl PcLibrary {
                 self.events.emit(AppEvent::PcScanTracks(PcScanTracks { folder: path.to_string(), tracks }));
             }
         };
-        let tracks = ipod_core::pc::folder::scan_streaming(
+        let (tracks, found) = ipod_core::pc::folder::scan_with_media(
             Path::new(path),
             cache.as_deref(),
+            self.visual.video_cache().as_deref(),
             |done, total| self.events.emit(AppEvent::PcScanProgress(Count { done, total })),
+            |found| self.visual.remember(path, found),
             |t| {
                 batch.lock().unwrap().0.push(t.clone());
                 flush(false);
             },
         )?;
         flush(true);
+        self.visual.forget_missing(path, &found);
         Ok(tracks)
     }
 

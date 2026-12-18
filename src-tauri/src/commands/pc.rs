@@ -1,6 +1,8 @@
-//! PC の音楽フォルダ
+//! PC の音楽フォルダ (曲と、動画・写真)
 
+use ipod_core::domain::photo::PhotoLibrary;
 use ipod_core::domain::track::{TagEdit, TrackView};
+use ipod_core::domain::video::VideoView;
 use ipod_core::pc::folder::PcTrack;
 use ipod_core::online::tagsearch::{Assignments, Naming, TagDiff};
 use ipod_core::t;
@@ -134,4 +136,47 @@ pub fn rename_pc_file(state: State<AppState>, path: String, name: String) -> Cmd
 #[tauri::command(async)]
 pub fn rename_pc_files(state: State<AppState>, renames: Vec<PcRename>) -> CmdResult<Vec<String>> {
     Ok(state.zen.pc.rename_many(renames)?)
+}
+
+// ---------------- PC のフォルダの動画と写真 ----------------
+
+/// 登録フォルダの動画のすぐ出せる一覧 (読んだことのない動画はファイル名から。続けて `pc_videos` で読む)
+#[tauri::command]
+pub async fn cached_pc_videos(app: AppHandle, path: String) -> CmdResult<Vec<VideoView>> {
+    let zen = zen(&app);
+    Ok(blocking(move || zen.pc_visual.cached_videos(&path)).await??)
+}
+
+/// 登録フォルダの動画の一覧。読めた分は `pc-video-info` で少しずつ知らせる
+#[tauri::command]
+pub async fn pc_videos(app: AppHandle, path: String) -> CmdResult<Vec<VideoView>> {
+    let zen = zen(&app);
+    Ok(blocking(move || zen.pc_visual.videos(&path)).await??)
+}
+
+/// 登録フォルダの写真とアルバム (中のフォルダ)
+#[tauri::command]
+pub async fn pc_photos(app: AppHandle, path: String) -> CmdResult<PhotoLibrary> {
+    let zen = zen(&app);
+    Ok(blocking(move || zen.pc_visual.photos(&path)).await??)
+}
+
+/// 一覧の画像 (data URL)。作るのが重いので別スレッドで
+#[tauri::command]
+pub async fn pc_video_thumb(app: AppHandle, path: String) -> Option<String> {
+    let zen = zen(&app);
+    blocking(move || zen.pc_visual.video_thumb(&path)).await.ok().flatten()
+}
+
+#[tauri::command]
+pub async fn pc_photo_thumb(app: AppHandle, path: String) -> Option<String> {
+    let zen = zen(&app);
+    blocking(move || zen.pc_visual.photo_thumb(&path)).await.ok().flatten()
+}
+
+/// 動画・写真のファイルを、入っているフォルダを開いて見せる
+#[tauri::command(async)]
+pub fn reveal_pc_media(state: State<AppState>, path: String) -> CmdResult<()> {
+    let path = state.zen.pc_visual.location(&path)?;
+    crate::platform::reveal_in_folder(&path).map_err(|e| e.to_string())
 }

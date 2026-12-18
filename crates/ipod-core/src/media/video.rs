@@ -28,6 +28,11 @@ fn ext_of(path: &Path) -> String {
     path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
+/// 動画の拡張子か (中身は見ない。.mp4 / .webm は曲のこともある)
+pub fn has_video_ext(path: &Path) -> bool {
+    VIDEO_EXTS.contains(&ext_of(path).as_str())
+}
+
 /// 動画のファイルか。拡張子で選び、音声だけのこともある形式は中身 (映像があるか) で決める
 pub fn is_video_file(path: &Path) -> bool {
     let ext = ext_of(path);
@@ -490,7 +495,7 @@ pub fn probe_mp4(path: &Path) -> Option<VideoInfo> {
 // ---------------- Matroska / WebM ----------------
 
 /// Matroska の最初のほうを見て、映像の道 (TrackType = 1) があるか。分からなければ None
-fn matroska_has_video(path: &Path) -> Option<bool> {
+pub(crate) fn matroska_has_video(path: &Path) -> Option<bool> {
     let mut f = File::open(path).ok()?;
     let mut buf = vec![0u8; 1024 * 1024];
     let n = f.read(&mut buf).ok()?;

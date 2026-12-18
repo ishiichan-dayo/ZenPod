@@ -13,6 +13,7 @@ use ipod_core::t;
 use serde::Serialize;
 
 use super::ffmpeg::Ffmpeg;
+use super::pc_visual::PcVisual;
 use super::session::LibrarySession;
 use crate::domain::id::parse_id;
 use crate::error::{AppError, AppResult};
@@ -70,6 +71,8 @@ impl Running {
 pub struct VideoPlayer {
     session: Arc<LibrarySession>,
     ffmpeg: Arc<Ffmpeg>,
+    /// PC のフォルダの動画 (ID は "pc:<場所>")
+    pc: Arc<PcVisual>,
     current: Mutex<Option<Running>>,
     next_id: Mutex<u64>,
     /// 直前に読んだ動画の情報 (再生のしかたを決めたときのものを、流し始めでも使う)
@@ -77,11 +80,15 @@ pub struct VideoPlayer {
 }
 
 impl VideoPlayer {
-    pub fn new(session: Arc<LibrarySession>, ffmpeg: Arc<Ffmpeg>) -> Self {
-        VideoPlayer { session, ffmpeg, current: Mutex::default(), next_id: Mutex::new(1), last_info: Mutex::default() }
+    pub fn new(session: Arc<LibrarySession>, ffmpeg: Arc<Ffmpeg>, pc: Arc<PcVisual>) -> Self {
+        VideoPlayer { session, ffmpeg, pc, current: Mutex::default(), next_id: Mutex::new(1), last_info: Mutex::default() }
     }
 
+    /// iPod の動画は ID から、PC のフォルダの動画 ("pc:<場所>") は登録フォルダの中か確かめて
     fn file(&self, id: &str) -> AppResult<PathBuf> {
+        if let Some(path) = id.strip_prefix(ipod_core::pc::visual::ID_PREFIX) {
+            return self.pc.location(path);
+        }
         let id = parse_id(id)?;
         let path = self.session.read(|lib| Ok(lib.video_file(id)))?;
         path.filter(|p| p.is_file()).ok_or_else(|| AppError::msg(t!("動画のファイルが見つかりません")))

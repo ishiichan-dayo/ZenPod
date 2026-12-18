@@ -1,4 +1,5 @@
-//! PC の曲のうち、アプリが再生・編集・名前の変更をしてよいもの = 登録フォルダ (設定の pcFolders) の中の音声ファイル
+//! PC の曲のうち、アプリが再生・編集・名前の変更をしてよいもの = 登録フォルダ (設定の pcFolders) の中の音声ファイル。
+//! 動画・写真は見る・再生するだけ
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +27,11 @@ impl PcScope {
     pub fn allows_audio(&self, path: &Path) -> bool {
         ipod_core::media::is_audio_file(path) && self.contains(path)
     }
+
+    /// 登録フォルダの中の動画・写真のファイルか (見る・再生する・フォルダで表示するだけ。書き換えない)
+    pub fn allows_media(&self, path: &Path) -> bool {
+        (ipod_core::media::video::has_video_ext(path) || ipod_core::media::photo::is_photo_file(path)) && self.contains(path)
+    }
 }
 
 #[cfg(test)]
@@ -42,6 +48,7 @@ mod tests {
         for d in [&music, &other] {
             std::fs::write(d.join("a.mp3"), b"").unwrap();
             std::fs::write(d.join("a.txt"), b"").unwrap();
+            std::fs::write(d.join("a.m4v"), b"").unwrap();
         }
         let json = serde_json::to_string(&[music.to_string_lossy()]).unwrap();
         let scope = PcScope::from_pref(Some(&json));
@@ -51,6 +58,8 @@ mod tests {
         // 「..」で外に出る場所も実際の場所で比べる
         assert!(!scope.allows_audio(&music.join("..").join("other").join("a.mp3")));
         assert!(!scope.allows_audio(&music.join("missing.mp3")));
+        assert!(scope.allows_media(&music.join("a.m4v")) && !scope.allows_media(&other.join("a.m4v")));
+        assert!(!scope.allows_media(&music.join("a.txt")) && !scope.allows_audio(&music.join("a.m4v")));
         assert!(!PcScope::from_pref(None).contains(&music.join("a.mp3")));
         assert!(!PcScope::from_pref(Some("not json")).contains(&music.join("a.mp3")));
     }

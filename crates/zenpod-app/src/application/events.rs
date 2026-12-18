@@ -2,6 +2,7 @@
 
 use ipod_core::device::DeviceInfo;
 use ipod_core::domain::track::TrackView;
+use ipod_core::domain::video::VideoView;
 use ipod_core::online::artsearch::SearchProgress;
 use ipod_core::pc::folder::PcTrack;
 use serde::Serialize;
@@ -27,6 +28,10 @@ pub enum AppEvent {
     PcScanProgress(Count),
     /// PC の音楽フォルダの読み込みで、新しく読めた曲 (初めて開くときは時間がかかるので、読めた順に少しずつ出す)
     PcScanTracks(PcScanTracks),
+    /// PC の音楽フォルダの動画と写真の数 (曲のタグを読む前のフォルダの走査で分かる。サイドバーに出す)
+    PcMedia(PcMedia),
+    /// PC のフォルダの動画の情報を新しく読めた分 (ビデオの画面を開いたとき)
+    PcVideoInfo(PcVideoInfo),
     /// アルバム単位の上書きで、今回書かなかった曲を消してよいか (画面が確かめて `answer_album_removal` で答える)
     AlbumRemoval(AlbumRemoval),
     AliasProgress(Count),
@@ -50,6 +55,8 @@ impl AppEvent {
             AppEvent::RockboxReread(_) => "rockbox-reread-done",
             AppEvent::PcScanProgress(_) => "pc-scan-progress",
             AppEvent::PcScanTracks(_) => "pc-scan-tracks",
+            AppEvent::PcMedia(_) => "pc-media",
+            AppEvent::PcVideoInfo(_) => "pc-video-info",
             AppEvent::AlbumRemoval(_) => "album-removal",
             AppEvent::AliasProgress(_) => "alias-progress",
             AppEvent::UsbIpod(_) => "usb-ipod",
@@ -86,6 +93,21 @@ pub struct PcScanTracks {
     /// 読んでいる登録フォルダ
     pub folder: String,
     pub tracks: Vec<PcTrack>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct PcMedia {
+    pub folder: String,
+    pub videos: usize,
+    pub photos: usize,
+    /// 曲の候補の数 (タグを読む前)
+    pub audio: usize,
+}
+
+#[derive(Serialize, Clone)]
+pub struct PcVideoInfo {
+    pub folder: String,
+    pub videos: Vec<VideoView>,
 }
 
 #[derive(Serialize, Clone)]

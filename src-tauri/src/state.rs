@@ -15,8 +15,9 @@ use crate::host::TauriHost;
 pub struct AppState {
     pub zen: Arc<ZenPod>,
     pub host: Arc<TauriHost>,
-    /// 起動時に古いものを消す
+    /// 起動時に古いものを消す (PC の曲のジャケットと、PC のフォルダの動画・写真の一覧の画像)
     pub thumbs: Arc<ThumbDir>,
+    pub media_thumbs: Arc<ThumbDir>,
     /// 画面側が起動できたか (ui_ready が呼ばれたら true)
     pub ui_ready: Arc<AtomicBool>,
 }
@@ -26,17 +27,19 @@ impl AppState {
     pub fn new() -> Self {
         let host = Arc::new(TauriHost::default());
         let thumbs = Arc::new(ThumbDir::new(host.clone()));
+        let media_thumbs = Arc::new(ThumbDir::media(host.clone()));
         let zen = ZenPod::new(Deps {
             events: host.clone(),
             dirs: host.clone(),
             prefs: Arc::new(PrefsFile::new(host.clone())),
             thumbs: thumbs.clone(),
+            media_thumbs: media_thumbs.clone(),
             aliases: Arc::new(AliasFile::new(host.clone())),
             transcoder: Arc::new(FfmpegTranscoder),
             online: Arc::new(WebCatalog),
             ffmpeg_installer: Arc::new(FfmpegDownload),
             podcast_source: Arc::new(PodcastWeb),
         });
-        AppState { zen: Arc::new(zen), host, thumbs, ui_ready: Arc::default() }
+        AppState { zen: Arc::new(zen), host, thumbs, media_thumbs, ui_ready: Arc::default() }
     }
 }

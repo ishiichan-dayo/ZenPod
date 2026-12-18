@@ -6,8 +6,9 @@ import { KIND_VIEWS, PC_ALL, currentPcFolders, isPcView, writable } from "../app
 import { $, state } from "../app/state";
 import type { MediaKind } from "../domain/types";
 import { esc } from "./dom";
-import { ICON_ALL, ICON_BOOK, ICON_FOLDER, ICON_LIB, ICON_PHOTO, ICON_PL, ICON_POD, ICON_SMART } from "./icons";
-import { PHOTO_VIEW, isVisualView, vis } from "../app/visual";
+import { ICON_ALL, ICON_BOOK, ICON_FOLDER, ICON_LIB, ICON_PHOTO, ICON_PL, ICON_POD, ICON_SMART, ICON_VIDEO } from "./icons";
+import { PC_PHOTO, PC_VIDEO, PHOTO_VIEW, isVisualView, pcVis, pcVisualFolders, vis } from "../app/visual";
+import type { PcMediaCount } from "../app/visual";
 import { onVisualViewSelected, videoSideHtml } from "./visual";
 import { folderName, scanPcFolder } from "./pc";
 import { orderedPlaylists } from "./playlists";
@@ -59,13 +60,14 @@ export function renderSidebar() {
   const allCount = state.pc.folders.every((f) => state.pc.tracks.has(f))
     ? new Set(state.pc.folders.flatMap((f) => (state.pc.tracks.get(f) ?? []).map((t) => t.id))).size
     : null;
+  const allMedia = state.pc.folders.length ? pcMediaTotal(state.pc.folders) : null;
   const allItem = state.pc.folders.length
-    ? `<li class="side-item ${state.view === PC_ALL ? "active" : ""}" data-view="${PC_ALL}">${ICON_ALL}<span class="label">${tr("すべて")}</span><span class="count">${allCount ?? ""}</span></li>`
+    ? pcFolderRow(PC_ALL, "", ICON_ALL, tr("すべて"), allCount, allMedia, `data-view="${PC_ALL}"`)
     : "";
   $("pc-list").innerHTML = allItem + state.pc.folders
     .map((f) => {
-      const n = state.pc.tracks.get(f)?.length;
-      return `<li class="side-item ${state.view === `pc:${f}` ? "active" : ""}" data-view="pc:${esc(f)}" data-pc="${esc(f)}" title="${esc(f)}">${ICON_FOLDER}<span class="label">${esc(folderName(f))}</span><span class="count">${n ?? ""}</span></li>`;
+      const media = pcVis.counts.get(f) ?? null;
+      return pcFolderRow(`pc:${f}`, f, ICON_FOLDER, folderName(f), state.pc.tracks.get(f)?.length ?? null, media, `data-pc="${esc(f)}" title="${esc(f)}"`);
     })
     .join("") + (state.pc.folders.length ? "" : `<li class="side-item new-pl" data-addpc="1">${ICON_FOLDER}<span class="label">${tr("音楽フォルダを追加…")}</span></li>`);
   $("pod-side-list").innerHTML = renderPodSidebar();
@@ -73,6 +75,38 @@ export function renderSidebar() {
   // 同期は iPod が要るので、iPod が無いときは出さない
   syncBtn.classList.toggle("hidden", !pod.feeds.length || !s);
   syncBtn.disabled = pod.syncing || state.transferring;
+}
+
+/** 登録フォルダ (いくつか) の動画・写真・曲の数。まだ 1 つも分かっていなければ null */
+function pcMediaTotal(folders: string[]): PcMediaCount | null {
+  const known = folders.map((f) => pcVis.counts.get(f)).filter((c): c is PcMediaCount => !!c);
+  if (!known.length) return null;
+  return known.reduce((a, c) => ({ videos: a.videos + c.videos, photos: a.photos + c.photos, audio: a.audio + c.audio }), { videos: 0, photos: 0, audio: 0 });
+}
+
+/**
+ * PC のフォルダ (か「すべて」) の行。動画か写真があるフォルダを開いているときは、下にミュージック・ビデオ・写真の行を
+ * (あるものだけ) 出す。曲の無いフォルダの行は、ビデオか写真を開く。`folder` は「すべて」なら ""
+ */
+function pcFolderRow(view: string, folder: string, icon: string, label: string, tracks: number | null, media: PcMediaCount | null, attrs: string): string {
+  const videoView = PC_VIDEO + folder;
+  const photoView = PC_PHOTO + folder;
+  const visual = !!media && (media.videos > 0 || media.photos > 0);
+  const noMusic = visual && !media.audio && !tracks;
+  const open = visual && [view, videoView, photoView].includes(state.view);
+  const target = noMusic ? (media.videos ? videoView : photoView) : view;
+  const row = `<li class="side-item ${!open && [view, videoView, photoView].includes(state.view) ? "active" : ""}" data-view="${esc(target)}" ${attrs}>${icon}<span class="label">${esc(label)}</span><span class="count">${
+    noMusic || open ? "" : (tracks ?? "")
+  }</span></li>`;
+  if (!open) return row;
+  const sub = (v: string, key: string, ico: string, name: string, n: number | string) =>
+    `<li class="side-item pc-sub ${state.view === v ? "active" : ""}" data-view="${esc(v)}" data-tkey="${key}:${esc(folder)}" style="--depth:1" title="${esc(name)}">${ico}<span class="label">${esc(name)}</span><span class="count">${n}</span></li>`;
+  return (
+    row +
+    (media.audio || tracks ? sub(view, "pcm", ICON_LIB, tr("ミュージック"), tracks ?? "") : "") +
+    (media.videos ? sub(videoView, "pcv", ICON_VIDEO, tr("@side:ビデオ"), media.videos) : "") +
+    (media.photos ? sub(photoView, "pcp", ICON_PHOTO, tr("@side:写真"), media.photos) : "")
+  );
 }
 
 /**
@@ -124,4 +158,6 @@ export function selectView(v: string) {
   $("tbody").scrollTop = 0;
   renderAll();
   for (const f of currentPcFolders()) if (!state.pc.tracks.has(f)) scanPcFolder(f);
+  // PC の動画・写真を開いたときも、まだ読んでいないフォルダは読む (サイドバーの数のため)
+  for (const f of pcVisualFolders()) if (!state.pc.tracks.has(f) && !pcVis.counts.has(f)) scanPcFolder(f);
 }

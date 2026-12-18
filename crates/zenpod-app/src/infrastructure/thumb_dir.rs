@@ -1,5 +1,6 @@
 //! PC の曲のジャケットの縮小画像を、キャッシュのフォルダの art-thumbs に「キー-大きさ.jpg」で置く。
-//! 曲の場所 → 埋め込みのジャケットのキーの対応は pc-art-refs.json に置く
+//! 曲の場所 → 埋め込みのジャケットのキーの対応は pc-art-refs.json に置く。
+//! PC のフォルダの動画・写真の一覧の画像は、別のフォルダ media-thumbs に同じ形で置く (`ThumbDir::media`)
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -10,24 +11,33 @@ use crate::application::ports::{AppDirs, ArtRef, ThumbStore};
 
 pub struct ThumbDir {
     dirs: Arc<dyn AppDirs>,
+    /// キャッシュのフォルダの中の置き場所
+    sub: &'static str,
+    /// 合計の上限 (これを超えたら使っていない期間の長いものから消す)
+    max_bytes: u64,
 }
 
 impl ThumbDir {
     /// 90 日使っていないものは消す
     const MAX_AGE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
-    /// それでも合計がこれを超えていたら、使っていない期間の長いものから消す
-    const MAX_BYTES: u64 = 200 * 1024 * 1024;
 
+    /// PC の曲のジャケット。合計 200MB まで
     pub fn new(dirs: Arc<dyn AppDirs>) -> Self {
-        ThumbDir { dirs }
+        ThumbDir { dirs, sub: "art-thumbs", max_bytes: 200 * 1024 * 1024 }
+    }
+
+    /// PC のフォルダの動画・写真の一覧の画像。写真は 1 枚 30KB ほどなので、合計 300MB まで (1 万枚ほど)
+    pub fn media(dirs: Arc<dyn AppDirs>) -> Self {
+        ThumbDir { dirs, sub: "media-thumbs", max_bytes: 300 * 1024 * 1024 }
     }
 
     fn dir(&self) -> Option<PathBuf> {
-        Some(self.dirs.cache_dir()?.join("art-thumbs"))
+        Some(self.dirs.cache_dir()?.join(self.sub))
     }
 
+    /// 曲の場所 → キーの対応 (ジャケットだけ)
     fn refs_file(&self) -> Option<PathBuf> {
-        Some(self.dirs.cache_dir()?.join("pc-art-refs.json"))
+        (self.sub == "art-thumbs").then(|| Some(self.dirs.cache_dir()?.join("pc-art-refs.json"))).flatten()
     }
 
     fn files(&self, key: &str, sizes: &[u32]) -> Option<Vec<PathBuf>> {
@@ -62,7 +72,7 @@ impl ThumbDir {
         files.sort_by_key(|f| f.0);
         let mut removed = 0;
         for (_, len, p) in &files {
-            if total <= Self::MAX_BYTES {
+            if total <= self.max_bytes {
                 break;
             }
             if std::fs::remove_file(p).is_ok() {

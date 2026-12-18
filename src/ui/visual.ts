@@ -1,21 +1,34 @@
 // ライブラリの「ビデオ」と「写真」: 曲の一覧の代わりに、カードの一覧を出す。
-// 選ぶ (クリック・Ctrl / ⌘・Shift・チェック)・開く (ダブルクリック: 動画は情報の編集、写真は大きく表示)・
-// 右クリックのメニュー・選択の帯・アルバム (写真)
+// 選ぶ (クリック・Ctrl / ⌘・Shift・チェック)・開く (ダブルクリック: 動画は再生、写真は大きく表示)・
+// 右クリックのメニュー・選択の帯・アルバム (写真)。
+// PC の登録フォルダの動画・写真 (配布リポジトリの Issue #34) も同じ画面で出す。PC のものは見る・再生する・iPod に送るだけ
 
 import { t as tr } from "../i18n";
-import { invoke } from "../infra/tauri";
+import { invoke, mediaBase } from "../infra/tauri";
 import { writable, isRockbox } from "../app/selectors";
 import { $, state } from "../app/state";
 import {
   PHOTO_VIEW,
   VIDEO_VIEW,
+  ipodNav,
+  isPcVisual,
   isPhotoView,
   isVideoView,
   isVisualView,
+  loadPcPhotos,
+  loadPcVideos,
   loadPhotos,
   loadVideos,
+  pcVis,
+  pcVisualFolder,
+  pcVisualFolders,
+  photosNow,
+  videosNow,
   albumLabel,
   childAlbums,
+  albumPhotoIds,
+  albumChain,
+  onPcVideoInfo,
   photoLayout,
   photosShown,
   resetVisualIfChanged,
@@ -29,7 +42,7 @@ import { VIDEO_KINDS, sortVideos, videoGroups, videoInNode, videoMatches } from 
 import type { PhotoLibrary, PhotoView, VideoKind, VideoNode, VideoView } from "../domain/visual";
 import { dataUrlToObjectUrl, skelStyle } from "./album-grid";
 import { esc, isEnter } from "./dom";
-import { call, reduceMotion, toast } from "./feedback";
+import { call, callOk, reduceMotion, toast } from "./feedback";
 import { renderHeader } from "./header";
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_COLUMNS, ICON_FOLDER, ICON_PHOTO, ICON_VIDEO } from "./icons";
 import { showMenu } from "./menu";
@@ -43,6 +56,7 @@ import { ARTIST_MAX, ARTIST_MIN, bindResizer } from "./resizer";
 import { getStored, setStored } from "../infra/prefs";
 import { storedList } from "./side-sections";
 import { startTransfer } from "./transfer";
+import { folderName, pcScanPendingFor, revealLabel } from "./pc";
 import { openVideoPlayer } from "./video-player";
 import { editVideos, videoArtEditable, videoArtMenuItems } from "./dialogs/edit-video";
 
@@ -50,7 +64,7 @@ import { editVideos, videoArtEditable, videoArtMenuItems } from "./dialogs/edit-
 
 /** iPod の状態が届いたら: iPod が替わっていれば一覧を捨て、まだ読んでいなければ裏で読む (サイドバーの数のため) */
 export function syncVisual() {
-  if (resetVisualIfChanged()) clearThumbs();
+  if (resetVisualIfChanged()) clearThumbs((k) => !isPcKey(k));
   if (!state.snap || state.partialOpen) return;
   const jobs: Promise<void>[] = [];
   if (!vis.videos) jobs.push(loadVideos());
@@ -84,25 +98,26 @@ let thumbQueue: { key: string; load: () => Promise<string | null> }[] = [];
 let thumbRunning = 0;
 const THUMB_PARALLEL = 4;
 
-function clearThumbs() {
-  for (const u of thumbs.values()) if (u) URL.revokeObjectURL(u);
-  thumbs.clear();
-  thumbQueue = [];
-  thumbWaiting.clear();
-}
-
-/** iPod OS の写真の ID は保存のたびに振り直されるので、写真の画像は変えるたびに捨てる */
-function clearPhotoThumbs() {
+/** `which` に合う画像を捨てる (iPod が替わったら iPod の分だけ) */
+function clearThumbs(which: (key: string) => boolean) {
   for (const [k, u] of [...thumbs]) {
-    if (!k.startsWith("p:")) continue;
+    if (!which(k)) continue;
     if (u) URL.revokeObjectURL(u);
     thumbs.delete(k);
   }
-  thumbQueue = thumbQueue.filter((j) => !j.key.startsWith("p:"));
+  thumbQueue = thumbQueue.filter((j) => !which(j.key));
+  for (const k of [...thumbWaiting]) if (which(k)) thumbWaiting.delete(k);
 }
 
-const videoKey = (v: VideoView) => `v:${v.id}:${v.artworkId}`;
-const photoKey = (id: string) => `p:${id}`;
+/** iPod OS の写真の ID は保存のたびに振り直されるので、写真の画像は変えるたびに捨てる (PC の写真は残す) */
+function clearPhotoThumbs() {
+  clearThumbs((k) => k.startsWith("p:") && !isPcKey(k));
+}
+
+/** PC のフォルダの動画・写真の画像のキー (ID が "pc:<場所>")。中身が変わったら別のキーになるよう大きさと更新日時も入れる */
+const isPcKey = (k: string) => k.startsWith("v:pc:") || k.startsWith("p:pc:");
+const videoKey = (v: VideoView) => (v.id.startsWith("pc:") ? `v:${v.id}:${v.size}:${v.dateModified}` : `v:${v.id}:${v.artworkId}`);
+const photoKey = (p: PhotoView) => (p.id.startsWith("pc:") ? `p:${p.id}:${p.size}:${p.date}` : `p:${p.id}`);
 
 /** 動画の再生中は一覧の画像を作り始めない (Rockbox の動画は 1 枚ごとに ffmpeg で iPod を読むので、再生と取り合う) */
 let thumbsPaused = false;
@@ -119,7 +134,10 @@ function pumpThumbs() {
         thumbWaiting.delete(job.key);
         const blob = url ? dataUrlToObjectUrl(url) : null;
         thumbs.set(job.key, blob);
-        for (const el of document.querySelectorAll<HTMLElement>(`#vis-grid .vis-thumb[data-key="${CSS.escape(job.key)}"]`)) fillThumb(el, blob);
+        for (const el of document.querySelectorAll<HTMLElement>(`#vis-grid .vis-thumb[data-key="${CSS.escape(job.key)}"]`)) {
+          thumbObserver.unobserve(el);
+          fillThumb(el, blob);
+        }
         pumpThumbs();
       });
   }
@@ -131,15 +149,26 @@ function fillThumb(el: HTMLElement, url: string | null) {
   el.innerHTML = url ? `<img src="${url}" alt="" draggable="false">` : isPhotoView() ? ICON_PHOTO : ICON_VIDEO;
 }
 
-/** 見えるところに来た枠の画像を頼む (画面の外の枠は頼まない) */
+/**
+ * 見えるところに来た枠の画像を頼む (画面の外の枠は頼まない)。頼んだまま始まる前に見えなくなった枠は取り消す
+ * (数万枚の写真を素早くスクロールしたときに、通り過ぎた枠の画像を待たずに今見えている枠から読む)
+ */
 const thumbObserver = new IntersectionObserver(
   (entries) => {
     for (const e of entries) {
-      if (!e.isIntersecting) continue;
       const el = e.target as HTMLElement;
-      thumbObserver.unobserve(el);
       const key = el.dataset.key!;
+      if (!e.isIntersecting) {
+        const i = thumbQueue.findIndex((j) => j.key === key);
+        if (i >= 0) {
+          thumbQueue.splice(i, 1);
+          thumbWaiting.delete(key);
+          el.classList.add("wait");
+        }
+        continue;
+      }
       if (thumbs.has(key)) {
+        thumbObserver.unobserve(el);
         fillThumb(el, thumbs.get(key)!);
         continue;
       }
@@ -147,10 +176,17 @@ const thumbObserver = new IntersectionObserver(
       if (thumbWaiting.has(key)) continue;
       thumbWaiting.add(key);
       const id = el.dataset.id!;
+      const pc = id.startsWith("pc:") ? id.slice(3) : null;
       thumbQueue.push({
         key,
         load: () =>
-          key.startsWith("p:") ? invoke<string | null>("photo_thumb", { id, large: false }) : invoke<string | null>("video_thumb", { id }),
+          key.startsWith("p:")
+            ? pc !== null
+              ? invoke<string | null>("pc_photo_thumb", { path: pc })
+              : invoke<string | null>("photo_thumb", { id, large: false })
+            : pc !== null
+              ? invoke<string | null>("pc_video_thumb", { path: pc })
+              : invoke<string | null>("video_thumb", { id }),
       });
     }
     pumpThumbs();
@@ -168,7 +204,12 @@ function thumbHtml(key: string, id: string): string {
 
 /** 左の一覧で選んでいるところの動画 (検索の前) */
 function nodeVideos(): VideoView[] {
-  return (vis.videos ?? []).filter((v) => videoInNode(v, vis.videoNode));
+  return (videosNow() ?? []).filter((v) => videoInNode(v, vis.videoNode));
+}
+
+/** iPod OS で、この iPod は動画を再生できない (PC のフォルダの動画には関係ない) */
+function videoUnsupported(): boolean {
+  return !isPcVisual() && state.snap?.mode === "ipod" && state.snap.device.video === false;
 }
 
 function shownVideos(): VideoView[] {
@@ -253,11 +294,13 @@ function skeletonGrid(photo: boolean): string {
 }
 
 function renderVideoGrid(): string {
-  if (!vis.videos) return skeletonGrid(false);
-  if (state.snap?.mode === "ipod" && state.snap.device.video === false)
+  const all = videosNow();
+  if (!all) return skeletonGrid(false);
+  if (videoUnsupported())
     return emptyHtml(ICON_VIDEO, tr("この iPod は動画を再生できません"), tr("動画を再生できるのは iPod video (5G) 以降と iPod nano (3G) 以降です"));
   const list = shownVideos();
-  if (!vis.videos.length)
+  if (!all.length && isPcVisual()) return emptyHtml(ICON_VIDEO, tr("このフォルダには動画がありません"));
+  if (!all.length)
     return emptyHtml(
       ICON_VIDEO,
       tr("ここに動画をドラッグ＆ドロップ"),
@@ -325,9 +368,9 @@ function photoDate(p: PhotoView): string {
   return fmtPhotoDate(p.date);
 }
 
-/** 写真にファイル名があるか (Rockbox だけ。iPod OS の写真の DB には名前が無いので、リストは撮影日を主にする) */
+/** 写真にファイル名があるか (Rockbox と PC のフォルダ。iPod OS の写真の DB には名前が無いので、リストは撮影日を主にする) */
 function photosNamed(): boolean {
-  return isRockbox();
+  return isPcVisual() || isRockbox();
 }
 
 function photoRow(p: PhotoView): string {
@@ -336,15 +379,16 @@ function photoRow(p: PhotoView): string {
   const name = named ? p.name || "" : photoDate(p);
   return `<div class="vis-card vis-row photo-row ${named ? "" : "noname"} ${sel ? "selected" : ""} ${vis.focused === p.id ? "focused" : ""}" data-id="${esc(p.id)}">
     <button class="vis-chk" tabindex="-1" aria-pressed="${sel}" aria-label="${esc(tr("選択"))}"><span class="box">${CHECK_MARK}</span></button>
-    ${thumbHtml(photoKey(p.id), p.id)}
+    ${thumbHtml(photoKey(p), p.id)}
     <div class="vis-row-main"><div class="vis-title" title="${esc(name)}">${esc(name)}</div></div>
     ${visCells(p)}
   </div>`;
 }
 
 function renderPhotoGrid(): string {
-  const lib = vis.photos;
+  const lib = photosNow();
   if (!lib) return skeletonGrid(true);
+  if (isPcVisual() && !lib.photos.length) return emptyHtml(ICON_PHOTO, tr("このフォルダには写真がありません"));
   if (!lib.supported) return emptyHtml(ICON_PHOTO, tr("この iPod は写真を表示できません"), tr("写真を表示できるのはカラー画面の iPod (iPod photo 以降) です"));
   if (!lib.photos.length && !lib.albums.length)
     return emptyHtml(
@@ -355,14 +399,76 @@ function renderPhotoGrid(): string {
     );
   const list = shownPhotos();
   const emptyAlbum = () =>
-    emptyHtml(ICON_PHOTO, tr("このアルバムには写真がありません"), tr("ここに写真をドラッグ＆ドロップすると、このアルバムに入ります"));
+    isPcVisual()
+      ? emptyHtml(ICON_PHOTO, tr("このアルバムには写真がありません"))
+      : emptyHtml(ICON_PHOTO, tr("このアルバムには写真がありません"), tr("ここに写真をドラッグ＆ドロップすると、このアルバムに入ります"));
   if (photoLayout() === "list") {
     if (!list.length) return state.search ? emptyHtml(ICON_PHOTO, tr("一致する写真がありません")) : emptyAlbum();
-    return `<div class="vis-cards list">${list.map(photoRow).join("")}</div>`;
+    return inBatches("list", list, photoRow);
   }
   // サムネイル: 左で選んだアルバムの写真を並べる (アルバムの切り替えは左の一覧)
   if (!list.length) return state.search ? emptyHtml(ICON_PHOTO, tr("一致する写真がありません")) : emptyAlbum();
-  return `<div class="vis-cards photo">${list.map((p) => card(p.id, photoKey(p.id), "", "")).join("")}</div>`;
+  return inBatches("photo", list, (p) => card(p.id, photoKey(p), "", ""));
+}
+
+// ---------------- 長い一覧は少しずつ作る ----------------
+
+/**
+ * 写真は数万枚になる (PC のフォルダ) ので、最初は BATCH 件だけ作り、下の端に近づいたら続きを足す。
+ * 選択・範囲選択・すべて選択は一覧のデータで行うので、まだ作っていないカードも対象になる
+ */
+const BATCH = 240;
+let batchRest: { make: () => string; left: () => number } | null = null;
+/** 同じ表示を描き直すときは、作ってあった分まで作る (スクロールの位置が戻らないように) */
+let batchKey = "";
+let batchAtLeast = 0;
+
+/** `cls` は .vis-cards に足すクラス */
+function inBatches<T>(cls: string, list: T[], html: (item: T) => string): string {
+  let at = Math.min(Math.max(BATCH, batchAtLeast), list.length);
+  batchRest =
+    at < list.length
+      ? {
+          make: () => {
+            const end = Math.min(at + BATCH, list.length);
+            const out = list.slice(at, end).map(html).join("");
+            at = end;
+            return out;
+          },
+          left: () => list.length - at,
+        }
+      : null;
+  return `<div class="vis-cards ${cls}">${list.slice(0, at).map(html).join("")}</div>`;
+}
+
+/** 一覧の下の端の印が、見えるところの 1200px 手前に来たら続きを足す */
+const batchObserver = new IntersectionObserver(
+  (entries) => {
+    if (entries.some((e) => e.isIntersecting)) appendBatch();
+  },
+  { root: document.getElementById("vis-grid"), rootMargin: "0px 0px 1200px 0px" },
+);
+
+function appendBatch() {
+  const grid = $("vis-grid");
+  const cards = grid.querySelector<HTMLElement>(".vis-cards");
+  const more = grid.querySelector<HTMLElement>(".vis-more");
+  if (!batchRest || !cards || !more) return;
+  const start = cards.children.length;
+  cards.insertAdjacentHTML("beforeend", batchRest.make());
+  for (let i = start; i < cards.children.length; i++) {
+    const t = cards.children[i].querySelector<HTMLElement>(".vis-thumb[data-key]");
+    if (t) thumbObserver.observe(t);
+  }
+  if (batchRest.left() > 0) {
+    // 印が見えたままなら、もう一度知らせてもらう (大きな画面で 1 回では足りないとき)
+    batchObserver.unobserve(more);
+    batchObserver.observe(more);
+  } else {
+    batchRest = null;
+    batchObserver.disconnect();
+    more.remove();
+  }
 }
 
 // ---------------- 左の木 (ビデオの種類・写真のアルバム) の開け閉め ----------------
@@ -423,7 +529,7 @@ function toggleTree(li: HTMLElement) {
     if (hidden && x.classList.contains("active")) activeHidden = true;
   }
   if (!activeHidden) return;
-  if (li.dataset.vnode !== undefined) openVideoNode(li.dataset.vnode);
+  if (li.dataset.vnode !== undefined) pickVideoNode(li.dataset.vnode);
   else if (li.dataset.album !== undefined) openAlbum(li.dataset.album || null);
 }
 
@@ -485,12 +591,17 @@ export function toggleVideoSide(li: HTMLElement) {
   }
 }
 
-/** ビデオの選ぶところを変える (サイドバーのビデオの行)。ビデオの画面を開いていなければ開く */
+/** サイドバーの iPod のビデオの行: iPod のビデオの画面で選ぶところを変える。開いていなければ開く */
 export function openVideoNode(node: VideoNode) {
   if (state.view !== VIDEO_VIEW) {
-    vis.videoNode = node;
+    ipodNav().videoNode = node;
     return selectView(VIDEO_VIEW);
   }
+  pickVideoNode(node);
+}
+
+/** 表示中のビデオの画面 (iPod / PC) で選ぶところを変える */
+function pickVideoNode(node: VideoNode) {
   if (node === vis.videoNode) return;
   vis.videoNode = node;
   $("lib-list").querySelectorAll<HTMLElement>("[data-vnode]").forEach((li) => li.classList.toggle("active", sideActive(li.dataset.vnode!)));
@@ -506,11 +617,12 @@ export function openVideoNode(node: VideoNode) {
  * 種類はサイドバーで選ぶ。すべてのビデオ・ムービー・番組やアーティストの無い種類では出さない
  */
 function renderVideoSide() {
+  if (isPcVisual()) return renderPcVideoSide();
   const side = $("vis-side");
   const list = vis.videos ?? [];
   const kind = nodeKind(vis.videoNode);
   const groups = kind && kind !== "movie" ? videoGroups(list, kind) : [];
-  const show = isVideoView() && groups.length > 0 && !(state.snap?.mode === "ipod" && state.snap.device.video === false);
+  const show = isVideoView() && groups.length > 0 && !videoUnsupported();
   side.classList.toggle("hidden", !show);
   $("vis-side-resizer").classList.toggle("hidden", !show);
   if (!show || !kind) return;
@@ -531,11 +643,46 @@ function renderVideoSide() {
   side.querySelector("ul")!.innerHTML = treeHtml(rows);
 }
 
+/**
+ * PC のフォルダのビデオの左: すべて・種類 (ある種類だけ)・テレビ番組の下に番組、ミュージックビデオの下にアーティスト
+ * (開け閉めできる)。iPod のようにサイドバーに種類を出さないので、ここで選ぶ。種類が 1 つだけなら出さない
+ */
+function renderPcVideoSide() {
+  const side = $("vis-side");
+  const list = videosNow() ?? [];
+  const kinds = VIDEO_KINDS.filter(([k]) => list.some((v) => v.kind === k));
+  const show = isVideoView() && (kinds.length > 1 || kinds.some(([k]) => k !== "movie"));
+  side.classList.toggle("hidden", !show);
+  $("vis-side-resizer").classList.toggle("hidden", !show);
+  if (!show) return;
+  const row = (node: VideoNode, name: string, n: number, depth: number, icon: string, parents: string[], parent: boolean): TreeRow => ({
+    attrs: `data-vnode="${esc(node)}"`,
+    active: vis.videoNode === node,
+    name,
+    n,
+    depth,
+    icon,
+    key: `pv:${node}`,
+    parents,
+    parent,
+  });
+  const rows = [row("", tr("すべて"), list.length, 0, ICON_VIDEO, [], false)];
+  for (const [kind] of kinds) {
+    const groups = kind === "movie" ? [] : videoGroups(list, kind);
+    const name = { movie: tr("@video:ムービー"), tvshow: tr("@video:テレビ番組"), musicvideo: tr("@video:ミュージックビデオ") }[kind];
+    rows.push(row(`k:${kind}`, name, list.filter((v) => v.kind === kind).length, 0, ICON_VIDEO, [], groups.length > 0));
+    const tv = kind === "tvshow";
+    for (const g of groups)
+      rows.push(row(`${tv ? "s:" : "a:"}${g.name}`, g.name || (tv ? tr("番組名なし") : tr("アーティストなし")), g.count, 1, ICON_FOLDER, [`pv:k:${kind}`], false));
+  }
+  side.querySelector("ul")!.innerHTML = treeHtml(rows);
+}
+
 /** 写真の左: すべて (すべての写真)・アルバムの木 (字下げで階層)・新しいアルバム (リストとサムネイルのどちらでも出す) */
 function renderPhotoSide() {
   if (isVideoView()) return renderVideoSide();
   const side = $("vis-side");
-  const lib = vis.photos;
+  const lib = photosNow();
   const show = isPhotoView() && !!lib?.supported && (lib.photos.length > 0 || lib.albums.length > 0);
   side.classList.toggle("hidden", !show);
   $("vis-side-resizer").classList.toggle("hidden", !show);
@@ -551,7 +698,7 @@ function renderPhotoSide() {
         attrs: `data-album="${esc(a.id)}"`,
         active: vis.album === a.id,
         name: a.name,
-        n: a.photoIds.length,
+        n: albumPhotoIds(a.id).length,
         depth,
         icon: ICON_FOLDER,
         key,
@@ -565,7 +712,7 @@ function renderPhotoSide() {
   // 開け閉めの印があるときは、「新しいアルバム…」の印の欄も空けてそろえる
   const slot = rows.some((r) => r.parent) ? `<span class="tree-chev none"></span>` : "";
   side.querySelector("ul")!.innerHTML =
-    treeHtml(rows) + (writable() ? `<li class="side-item new-pl${slot ? " slot" : ""}" data-newalbum="1">${slot}${ICON_FOLDER}<span class="label">${esc(tr("新しいアルバム…"))}</span></li>` : "");
+    treeHtml(rows) + (writable() && !isPcVisual() ? `<li class="side-item new-pl${slot ? " slot" : ""}" data-newalbum="1">${slot}${ICON_FOLDER}<span class="label">${esc(tr("新しいアルバム…"))}</span></li>` : "");
 }
 
 /** アルバムを開く (null = 一番上 / すべての写真) */
@@ -583,18 +730,20 @@ function renderVisualHead() {
   for (const id of ["btn-edit-rules", "btn-reorder", "album-head-art"]) $(id).classList.add("hidden");
   document.querySelector(".view-head")!.classList.remove("album-open");
   const add = $("btn-add");
-  add.classList.remove("hidden");
+  // PC のフォルダは、iPod に追加するボタンを出さない (送るのは選んだものの「転送」)
+  add.classList.toggle("hidden", isPcVisual());
+  const pcFolder = pcVisualFolder();
   if (isVideoView()) {
-    $("view-title").textContent = tr("@side:ビデオ");
+    $("view-title").textContent = isPcVisual() ? (pcFolder ? folderName(pcFolder) : tr("PC のすべての動画")) : tr("@side:ビデオ");
     const list = nodeVideos();
-    $("view-count").textContent = vis.videos ? tr("{n} 本", { n: list.length.toLocaleString() }) : "";
+    $("view-count").textContent = videosNow() ? tr("{n} 本", { n: list.length.toLocaleString() }) : "";
     const ms = list.reduce((a, v) => a + v.durationMs, 0);
     const bytes = list.reduce((a, v) => a + v.size, 0);
     $("view-stats").textContent = list.length ? `${fmtTotal(ms)} · ${fmtBytes(bytes)}` : "";
     add.textContent = tr("＋ 動画を追加");
   } else {
-    $("view-title").textContent = tr("@side:写真");
-    const lib = vis.photos;
+    $("view-title").textContent = isPcVisual() ? (pcFolder ? folderName(pcFolder) : tr("PC のすべての写真")) : tr("@side:写真");
+    const lib = photosNow();
     const n = lib ? (vis.album ? photosShown().length : lib.photos.length) : 0;
     $("view-count").textContent = lib?.supported ? tr("{n} 枚", { n: n.toLocaleString() }) : "";
     $("view-stats").textContent = vis.album ? albumLabel(vis.album) : "";
@@ -607,14 +756,13 @@ export function renderVisualView() {
   view.classList.toggle("hidden", !isVisualView());
   if (!isVisualView()) return;
   for (const id of ["list-area", "album-grid", "connect-view", "view-switch", "selbar", "pod-view"]) $(id).classList.add("hidden");
-  if (isVideoView() ? !vis.videos : !vis.photos) syncVisual();
+  if (isPcVisual()) loadPcVisual();
+  else if (isVideoView() ? !vis.videos : !vis.photos) syncVisual();
   renderVisualHead();
   renderPhotoSide();
   // 見方の切り替えは、動画・写真 (かアルバム) があるときだけ
-  const lib = vis.photos;
-  const sw = isVideoView()
-    ? !!vis.videos?.length && !(state.snap?.mode === "ipod" && state.snap.device.video === false)
-    : !!lib?.supported && (lib.photos.length > 0 || lib.albums.length > 0);
+  const lib = photosNow();
+  const sw = isVideoView() ? !!videosNow()?.length && !videoUnsupported() : !!lib?.supported && (lib.photos.length > 0 || lib.albums.length > 0);
   $("vis-switch").classList.toggle("hidden", !sw);
   const list = sw && layoutOf() === "list";
   renderListHead(list && shownIds().length > 0);
@@ -626,7 +774,16 @@ export function renderVisualView() {
   grid.classList.toggle("photo", isPhotoView());
   grid.classList.toggle("list", list);
   grid.classList.toggle("selecting", vis.selected.size > 0);
+  batchRest = null;
+  batchObserver.disconnect();
+  const key = [state.view, vis.album, vis.videoNode, layoutOf(), state.search].join("\n");
+  batchAtLeast = key === batchKey ? (grid.querySelector(".vis-cards")?.children.length ?? 0) : 0;
+  batchKey = key;
   grid.innerHTML = isVideoView() ? renderVideoGrid() : renderPhotoGrid();
+  if (batchRest) {
+    grid.insertAdjacentHTML("beforeend", `<div class="vis-more"></div>`);
+    batchObserver.observe(grid.querySelector(".vis-more")!);
+  }
   for (const el of grid.querySelectorAll<HTMLElement>(".vis-thumb[data-key]")) thumbObserver.observe(el);
   renderVisualSelbar();
 }
@@ -664,7 +821,7 @@ const VIDEO_COLUMNS: VisColumn<VideoView>[] = [
   { key: "episode", label: "話数", width: 56, num: true, only: "ipod", cell: (v) => (v.episode ? String(v.episode) : "") },
   { key: "genre", label: "ジャンル", width: 112, only: "ipod", cell: (v) => v.genre },
   { key: "year", label: "年", width: 56, num: true, only: "ipod", cell: (v) => (v.year ? String(v.year) : "") },
-  { key: "fileName", label: "ファイル名", width: 200, only: "rockbox", cell: (v) => v.rbPath?.split("/").pop() ?? "" },
+  { key: "fileName", label: "ファイル名", width: 200, only: "rockbox", cell: (v) => (v.rbPath ?? (v.id.startsWith("pc:") ? v.id.slice(3) : "")).split(/[\\/]/).pop() ?? "" },
   { key: "duration", label: "時間", width: 72, num: true, cell: (v) => (v.durationMs ? fmtVideoDur(v.durationMs) : "") },
   { key: "size", label: "サイズ", width: 80, num: true, cell: (v) => (v.size ? fmtBytes(v.size) : "") },
   { key: "dateAdded", label: "追加日", width: 104, num: true, only: "ipod", cell: (v) => fmtDay(v.dateAdded) },
@@ -694,9 +851,20 @@ function visWidthsKey(): string {
 
 /** 今の見方 (ビデオ / 写真、iPod OS / Rockbox) で選べる列 */
 function availableVisColumns(): VisColumn<VideoView>[] | VisColumn<PhotoView>[] {
-  if (isPhotoView()) return photosNamed() ? PHOTO_COLUMNS : PHOTO_COLUMNS.filter((c) => c.key !== "date");
+  // PC の写真は縦横を読まない (ファイルを開かずに一覧にする)
+  if (isPhotoView()) return isPcVisual() ? PHOTO_COLUMNS.filter((c) => c.key !== "resolution") : photosNamed() ? PHOTO_COLUMNS : PHOTO_COLUMNS.filter((c) => c.key !== "date");
+  if (isPcVisual()) return VIDEO_COLUMNS.filter((c) => PC_VIDEO_COLUMNS.includes(c.key));
   const rb = isRockbox();
   return VIDEO_COLUMNS.filter((c) => !c.only || (c.only === "rockbox") === rb);
+}
+
+/** PC のフォルダの動画で選べる列 (ファイルのタグにあるものと、ファイルの名前・更新日) */
+const PC_VIDEO_COLUMNS = ["kind", "artist", "album", "show", "season", "episode", "genre", "year", "fileName", "duration", "size", "modified"];
+
+/** 列の名前。PC の写真の日時はファイルの更新日時 */
+function colLabel(c: VisColumn<VideoView> | VisColumn<PhotoView>, menu = false): string {
+  if (isPcVisual() && isPhotoView() && c.key === "date") return tr("更新日");
+  return tr(menu ? (c.menuLabel ?? c.label) : c.label);
 }
 
 function shownVisKeys(): string[] {
@@ -806,7 +974,7 @@ function openVisColumnMenu(x: number, y: number) {
   items.push({ label: title, checked: true, disabled: true, keepOpen: true, action: () => undefined });
   for (const c of availableVisColumns()) {
     items.push({
-      label: tr(c.menuLabel ?? c.label),
+      label: colLabel(c, true),
       checked: shownVisKeys().includes(c.key),
       keepOpen: true,
       action: () => {
@@ -850,7 +1018,7 @@ function renderListHead(show: boolean) {
   const chk = `<div class="th chk" data-selall="1" title="${esc(isPhotoView() ? tr("表示中の写真をすべて選択 / 解除") : tr("表示中の動画をすべて選択 / 解除"))}"><span class="box"></span></div><div></div>`;
   const title = isPhotoView() ? (photosNamed() ? tr("名前") : tr("撮影日")) : tr("タイトル");
   const cols = shownVisColumns()
-    .map((c) => visTh(tr(c.label), c.key, c.num))
+    .map((c) => visTh(colLabel(c), c.key, c.num))
     .join("");
   const colset = `<div class="vis-colset" data-colset="1" title="${esc(tr("表示する項目"))}"><button class="btn icon ghost mini" aria-label="${esc(tr("表示する項目"))}">${ICON_COLUMNS}</button></div>`;
   head.innerHTML = `${chk}${visTh(title)}${cols}${colset}`;
@@ -890,6 +1058,13 @@ function renderVisualSelbar() {
   const n = vis.selected.size;
   bar.classList.toggle("hidden", !isVisualView() || n === 0);
   if (!isVisualView() || !n) return;
+  if (isPcVisual()) {
+    const count = isVideoView() ? tr("{n} 本を選択中", { n }) : tr("{n} 枚を選択中", { n });
+    bar.innerHTML = `<span class="sel-count">${esc(count)}</span><div class="spacer"></div>
+      <button class="btn primary" data-act="send" ${writable() && !state.transferring ? "" : "disabled"}>${esc(tr("転送"))}</button>
+      <button class="btn ghost" data-act="clear">${esc(tr("選択を解除"))}</button>`;
+    return;
+  }
   const ro = writable() ? "" : "disabled";
   const count = isVideoView() ? tr("{n} 本を選択中", { n }) : tr("{n} 枚を選択中", { n });
   const inAlbum = isPhotoView() && vis.album;
@@ -946,9 +1121,53 @@ function selectedIds(): string[] {
 
 // ---------------- 操作 ----------------
 
+// ---------------- PC のフォルダの動画・写真 ----------------
+
+/** 表示中の PC のフォルダの動画・写真を読む (読んでいなければ)。読めたら描き直す */
+function loadPcVisual() {
+  const redraw = (f: string) => () => {
+    if (pcVisualFolders().includes(f) && !state.settingsOpen) renderVisualView();
+  };
+  for (const f of pcVisualFolders()) {
+    // 曲の読み込みのフォルダの走査を待つ (同じフォルダを 2 回たどらない。走査で数が届いたら描き直してここへ来る)
+    if (!pcVis.counts.has(f) && pcScanPendingFor(f)) continue;
+    if (isVideoView() && !pcVis.videosDone.has(f)) void loadPcVideos(f, redraw(f));
+    else if (isPhotoView() && (!pcVis.photos.has(f) || pcVis.photos.has(f) && pcVis.photosStale.has(f))) void loadPcPhotos(f, redraw(f));
+  }
+}
+
+/** PC のアルバムの、iPod のアルバムの名前 ("旅行/2024")。「すべて」の登録フォルダのアルバムは名前に入れない */
+function pcAlbumPath(id: string | null): string | null {
+  if (!id) return null;
+  const roots = new Set(state.pc.folders.map((f) => `pcd:${f}`));
+  const names = albumChain(id)
+    .filter((a) => !roots.has(a.id))
+    .map((a) => a.name);
+  return names.length ? names.join("/") : null;
+}
+
+/** PC のフォルダの動画・写真を iPod に送る。写真はアルバムを開いていれば、iPod でも同じ名前のアルバムに入れる */
+async function sendPcMedia(ids: string[], album: string | null = isPhotoView() ? vis.album : null) {
+  const paths = ids.filter((id) => id.startsWith("pc:")).map((id) => id.slice(3));
+  if (!paths.length) return;
+  const started = await startTransfer(paths, null, undefined, undefined, undefined, isPhotoView() ? pcAlbumPath(album) : null);
+  if (started) {
+    vis.selected.clear();
+    renderSelection();
+  }
+}
+
+function pcAlbumContextMenu(x: number, y: number, id: string) {
+  const ids = albumPhotoIds(id);
+  showMenu(x, y, [
+    { header: albumLabel(id) },
+    { label: tr("{n} 枚の写真を転送", { n: ids.length.toLocaleString() }), disabled: !writable() || state.transferring || !ids.length, action: () => void sendPcMedia(ids, id) },
+  ]);
+}
+
 /** 書き出し先のフォルダのダイアログは Rust が開く (やめたら null が返る) */
 async function exportSelected(ids = selectedIds()) {
-  if (!ids.length) return;
+  if (!ids.length || isPcVisual()) return;
   if (isVideoView()) {
     const n = await call<number | null>("export_videos", { ids });
     if (n != null) toast(tr("{n} 本の動画を書き出しました", { n }));
@@ -959,7 +1178,7 @@ async function exportSelected(ids = selectedIds()) {
 }
 
 async function removeSelected(ids = selectedIds()) {
-  if (!ids.length || !writable()) return;
+  if (!ids.length || !writable() || isPcVisual()) return;
   const video = isVideoView();
   const ok = await confirmBox(
     video ? tr("{n} 本の動画を iPod から削除しますか？", { n: ids.length }) : tr("{n} 枚の写真を iPod から削除しますか？", { n: ids.length }),
@@ -1073,6 +1292,16 @@ function playVideo(id: string) {
 
 // ---------------- 写真を大きく見る ----------------
 
+/** PC の写真を大きく見る画像 (Blob の URL)。ファイルのまま読む (WebView が表示できない形式は Rust が JPEG にする) */
+async function pcPhotoUrl(path: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${mediaBase()}pcphoto?p=${encodeURIComponent(path)}`);
+    return res.ok ? URL.createObjectURL(await res.blob()) : null;
+  } catch {
+    return null;
+  }
+}
+
 function openViewer(startId: string) {
   const list = shownPhotos();
   let i = Math.max(0, list.findIndex((p) => p.id === startId));
@@ -1093,8 +1322,12 @@ function openViewer(startId: string) {
     img.classList.add("loading");
     const date = photoDate(p);
     info.textContent = [`${i + 1} / ${list.length}`, p.name ?? "", date].filter(Boolean).join("  ·  ");
-    const url = await invoke<string | null>("photo_thumb", { id: p.id, large: true }).catch(() => null);
-    if (shown !== p.id) return;
+    const url = p.id.startsWith("pc:") ? await pcPhotoUrl(p.id.slice(3)) : await invoke<string | null>("photo_thumb", { id: p.id, large: true }).catch(() => null);
+    if (shown !== p.id) {
+      if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+      return;
+    }
+    if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
     if (url) img.src = url;
     img.classList.remove("loading");
   };
@@ -1103,6 +1336,7 @@ function openViewer(startId: string) {
     show();
   };
   const close = () => {
+    if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
     back.remove();
     document.removeEventListener("keydown", onKey, true);
   };
@@ -1130,6 +1364,7 @@ function openViewer(startId: string) {
 /** 右クリックのメニュー。ids はチェックしたもの、チェックしていないものを右クリックしたときはその 1 つ */
 function cardMenu(x: number, y: number, ids: string[]) {
   if (!ids.length) return;
+  if (isPcVisual()) return pcCardMenu(x, y, ids);
   const ro = !writable();
   const items: MenuItem[] = [];
   if (isVideoView()) {
@@ -1149,9 +1384,23 @@ function cardMenu(x: number, y: number, ids: string[]) {
   showMenu(x, y, items);
 }
 
+/** PC のフォルダの動画・写真の右クリック: 再生 / 大きく表示・転送・フォルダで表示 */
+function pcCardMenu(x: number, y: number, ids: string[]) {
+  const items: MenuItem[] = [];
+  if (isVideoView()) items.push({ label: tr("再生"), shortcut: "Enter", action: () => playVideo(ids[0]) });
+  else if (ids.length === 1) items.push({ label: tr("大きく表示"), shortcut: "Enter", action: () => openViewer(ids[0]) });
+  items.push({ sep: true }, { label: tr("転送"), disabled: !writable() || state.transferring, action: () => void sendPcMedia(ids) });
+  if (ids.length === 1) items.push({ sep: true }, { label: revealLabel(), action: () => void callOk("reveal_pc_media", { path: ids[0].slice(3) }) });
+  showMenu(x, y, items);
+}
+
 // ---------------- 結び付け ----------------
 
 export function bindVisual() {
+  // PC のフォルダの動画の情報が読めたら、そのフォルダを出していれば描き直す
+  onPcVideoInfo((f) => {
+    if (isVideoView() && pcVisualFolders().includes(f) && !state.settingsOpen) renderVisualView();
+  });
   bindResizer($("vis-side-resizer"), "--photo-side-w", "photoSideWidth", ARTIST_MIN, ARTIST_MAX);
   document.addEventListener("paste", (e) => void pasteImages(e));
   // 列の幅: 項目名の境目をドラッグ。ダブルクリックでその列を標準の幅に戻す
@@ -1228,7 +1477,7 @@ export function bindVisual() {
     const it = (e.target as HTMLElement).closest<HTMLElement>(".side-item");
     if (!it) return;
     if ((e.target as HTMLElement).closest(".tree-chev:not(.none)")) return toggleTree(it);
-    if (it.dataset.vnode !== undefined) return openVideoNode(it.dataset.vnode);
+    if (it.dataset.vnode !== undefined) return pickVideoNode(it.dataset.vnode);
     if (it.dataset.newalbum) return void newAlbum([], null);
     openAlbum(it.dataset.album || null);
   });
@@ -1236,7 +1485,8 @@ export function bindVisual() {
     const id = (e.target as HTMLElement).closest<HTMLElement>("[data-album]")?.dataset.album;
     if (!id) return;
     e.preventDefault();
-    albumContextMenu(e.clientX, e.clientY, id);
+    if (isPcVisual()) pcAlbumContextMenu(e.clientX, e.clientY, id);
+    else albumContextMenu(e.clientX, e.clientY, id);
   });
   $("vis-selbar").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
@@ -1252,6 +1502,8 @@ export function bindVisual() {
         return void removeFromAlbum();
       case "export":
         return void exportSelected();
+      case "send":
+        return void sendPcMedia(selectedIds());
       case "remove":
         return void removeSelected();
       case "clear":
@@ -1263,7 +1515,7 @@ export function bindVisual() {
 
 /** 貼り付け: 写真の表示で、コピーした画像 (ブラウザの「画像をコピー」など) を写真として送る */
 async function pasteImages(e: ClipboardEvent) {
-  if (!isPhotoView() || (e.target as HTMLElement).closest("input, textarea, .modal")) return;
+  if (!isPhotoView() || isPcVisual() || (e.target as HTMLElement).closest("input, textarea, .modal")) return;
   const files = [...(e.clipboardData?.items ?? [])].filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile()).filter((f) => !!f);
   if (!files.length) return;
   e.preventDefault();
@@ -1316,7 +1568,7 @@ export function visualKey(e: KeyboardEvent) {
     if (vis.selected.size) vis.selected.clear();
     else vis.focused = null;
     renderSelection();
-  } else if ((e.key === "Delete" || (e.key === "Backspace" && mod)) && targetIds().length) {
+  } else if ((e.key === "Delete" || (e.key === "Backspace" && mod)) && targetIds().length && !isPcVisual()) {
     e.preventDefault();
     removeSelected(targetIds());
   } else if (isEnter(e) && targetIds().length) {

@@ -52,17 +52,22 @@ pub fn serve(app: &AppHandle, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     }
 }
 
-/// /<曲 ID> = iPod の曲、/video/<動画 ID> = iPod の動画、/pc?p=<場所> = PC の登録フォルダの曲
+/// /<曲 ID> = iPod の曲、/video/<動画 ID> = iPod の動画、/pc?p=<場所> = PC の登録フォルダの曲、
+/// /pcvideo?p=<場所> = PC の登録フォルダの動画、/pcphoto?p=<場所> = PC の登録フォルダの写真
 fn target(req: &Request<Vec<u8>>) -> AudioTarget {
     let path = req.uri().path().trim_matches('/');
     if let Some(id) = path.strip_prefix("video/") {
         return AudioTarget::Video(id.to_string());
     }
-    if path != "pc" {
+    if !matches!(path, "pc" | "pcvideo" | "pcphoto") {
         return AudioTarget::Track(path.to_string());
     }
     let url = tauri::Url::parse(&req.uri().to_string()).ok();
-    let p = url.and_then(|u| u.query_pairs().find(|(k, _)| k == "p").map(|(_, v)| PathBuf::from(v.as_ref())));
     // 場所が無ければ空の場所にする (登録フォルダの外なので 403 になる)
-    AudioTarget::Pc(p.unwrap_or_default())
+    let p = url.and_then(|u| u.query_pairs().find(|(k, _)| k == "p").map(|(_, v)| PathBuf::from(v.as_ref()))).unwrap_or_default();
+    match path {
+        "pcvideo" => AudioTarget::PcVideo(p),
+        "pcphoto" => AudioTarget::PcPhoto(p),
+        _ => AudioTarget::Pc(p),
+    }
 }

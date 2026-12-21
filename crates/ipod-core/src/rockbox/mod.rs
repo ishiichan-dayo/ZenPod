@@ -1242,8 +1242,13 @@ impl RockboxLib {
 
     /// iPod にある同じ曲の ID (重複の判定は転送と同じ)。アルバム単位でスキップした曲をプレイリストに足すときに使う
     pub fn duplicate_id(&mut self, src: &Path) -> Option<u64> {
+        self.duplicate_id_with(src, &AddOptions { skip_duplicates: true, ..Default::default() })
+    }
+
+    /// `duplicate_id` と同じ。転送の設定 (`opts`) も重複の判定に使う
+    pub fn duplicate_id_with(&mut self, src: &Path, opts: &AddOptions) -> Option<u64> {
         let info = media::read_info(src).ok()?;
-        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..Default::default() }).map(|(id, _)| id)
+        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..opts.clone() }).map(|(id, _)| id)
     }
 
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
@@ -1264,6 +1269,7 @@ impl RockboxLib {
         opts: &AddOptions,
         pre: Option<&preconvert::Preconverted>,
     ) -> Result<AddOutcome> {
+        // Rockbox はアルバムアーティストをそのまま扱えるので、アルバムアーティストをアーティストに変換しない
         let info = media::read_info(src)?;
         let dup = self.duplicate_for(&info, opts);
         if let Some((id, title)) = &dup
@@ -1395,7 +1401,11 @@ impl RockboxLib {
         }
         let size = fs::metadata(&dest)?.len();
         // タグは PC の元のファイルから読む (iPod の HDD から読み直さない)。変換したときは変換後のファイルから
-        let mut t = if convert_to.is_none() { pcfolder::read_track(src, size) } else { pcfolder::read_track(&dest, size) };
+        let mut t = if convert_to.is_none() {
+            pcfolder::read_track(src, size)
+        } else {
+            pcfolder::read_track(&dest, size)
+        };
         t.path = dest.to_string_lossy().into_owned();
         let id = id_of(&rel_key(self.root(), &dest));
         let mut view = make_view(self.root(), id, &t, &dest, &HashMap::new());

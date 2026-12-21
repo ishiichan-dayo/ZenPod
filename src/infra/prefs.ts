@@ -60,7 +60,22 @@ export async function loadPrefs() {
   }
 }
 
-export function pref(key: "skipDuplicates" | "autoReading" | "artwork" | "shrinkArtwork" | "confirmReadings" | "confirmConvert" | "autoUpdate" | "analytics" | "podcastSyncOnConnect" | "trackLinks"): boolean {
+export function pref(
+  key:
+    | "skipDuplicates"
+    | "autoReading"
+    | "artwork"
+    | "shrinkArtwork"
+    | "confirmReadings"
+    | "confirmConvert"
+    | "autoUpdate"
+    | "analytics"
+    | "podcastSyncOnConnect"
+    | "trackLinks"
+    | "albumArtistToArtist",
+): boolean {
+  // アルバムアーティストからアーティストへの変換は、初めはオフ
+  if (key === "albumArtistToArtist") return getStored(key) === "1";
   return getStored(key) !== "0";
 }
 

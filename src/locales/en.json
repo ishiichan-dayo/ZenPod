@@ -1315,5 +1315,7 @@
   "ウォーム": "Warm",
   "セージ": "Sage",
   "スレート": "Slate",
-  "モノトーン": "Monochrome"
+  "モノトーン": "Monochrome",
+  "アルバムアーティストをアーティストに変換する": "Convert Album Artist to Artist",
+  "ほかのアーティストは曲名に (feat. …) として足します。iPod に入れるコピーだけが変わります。": "Other artists are added to the song title as (feat. …). Only the copy on your iPod is changed."
 }

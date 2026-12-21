@@ -86,6 +86,10 @@ pub struct TransferOptions {
     /// カスタムの変換先 (変換先が "custom:<id>" のとき、ここから探す)
     #[serde(default)]
     pub custom_converts: Vec<CustomConvert>,
+    /// アルバムアーティストのタグをアーティストのタグに変換して送る (`AddOptions::album_artist_to_artist`。iPod OS だけ。
+    /// コンピレーションの曲は変換しない)
+    #[serde(default)]
+    pub album_artist_to_artist: bool,
 }
 
 impl TransferOptions {
@@ -112,6 +116,7 @@ impl TransferOptions {
             convert_all_to,
             shrink_artwork: self.shrink_artwork.then(|| ipod_core::media::cover::embed_size(self.artwork_size)),
             flac_as_is: self.flac_as_is,
+            album_artist_to_artist: self.album_artist_to_artist,
         })
     }
 
@@ -255,7 +260,7 @@ impl Transfer {
                         let res = if let Some(Decision::Skip { .. }) = decision {
                             // 変換は待たない。プレイリストへの転送なら、曲ごとに一致した iPod の曲だけを足す
                             ahead.discard(i);
-                            let dup = playlist.and_then(|_| session.try_write(|lib| lib.duplicate_id(f)).flatten());
+                            let dup = playlist.and_then(|_| session.try_write(|lib| lib.duplicate_id_with(f, &opts)).flatten());
                             Ok(AddOutcome::Duplicate { title: String::new(), id: dup.map(|d| d.to_string()).unwrap_or_default() })
                         } else {
                             // 変換しておいたものがあれば使う (無ければ今までどおり書き込むときに変換する)

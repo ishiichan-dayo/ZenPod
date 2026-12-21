@@ -5,6 +5,18 @@ import { getCurrentWebview, getCurrentWindow } from "../infra/tauri";
 import { $ } from "../app/state";
 import { getStored, setStored } from "../infra/prefs";
 import { dismissToast } from "./feedback";
+import { esc } from "./dom";
+import {
+  ACCENT_VARS,
+  ACCENTS,
+  DEFAULT_ACCENT,
+  DEFAULT_SURFACE,
+  SURFACE_VARS,
+  SURFACES,
+  accentSeed,
+  accentVars,
+  surfaceVars,
+} from "../domain/palette";
 
 /** 画面の拡大率 (ブラウザと同じ刻み)。Ctrl/⌘ + プラス・マイナスで変え、0 で 100% に戻す */
 const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -83,4 +95,88 @@ export function applyTheme() {
   getCurrentWindow()
     .setTheme(t === "system" ? null : t)
     .catch(() => null);
+  if (!watchingScheme) {
+    watchingScheme = true;
+    // 「システムに合わせる」のとき、OS がライト / ダークを切り替えたら色を作り直す
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      applyPalette();
+      renderPaletteSettings();
+    });
+  }
+  applyPalette();
+}
+let watchingScheme = false;
+
+/** アクセントカラー: 見本の id か #rrggbb (自分で選んだ色) */
+export function accentPref(): string {
+  return getStored("accent") ?? DEFAULT_ACCENT;
+}
+
+export function surfacePref(): string {
+  const v = getStored("surface");
+  return SURFACES.some((s) => s.id === v) ? v! : DEFAULT_SURFACE;
+}
+
+/** 今のライト / ダークの標準の色 (見本を描くのに使う) */
+let base: { dark: boolean; colors: Record<string, string> } = { dark: false, colors: {} };
+
+/** 既定 (青・標準) なら style.css の色のまま。ほかを選んでいれば CSS 変数を上書きする。preview は保存前の色 */
+export function applyPalette(preview?: string) {
+  const root = document.documentElement;
+  for (const [name] of SURFACE_VARS) root.style.removeProperty(name);
+  for (const name of ACCENT_VARS) root.style.removeProperty(name);
+  const cs = getComputedStyle(root);
+  const names = [...SURFACE_VARS.map(([n]) => n), "--accent"];
+  base = {
+    dark: cs.colorScheme.includes("dark"),
+    colors: Object.fromEntries(names.map((n) => [n, cs.getPropertyValue(n).trim()])),
+  };
+  const vars = surfaceVars(surfacePref(), base.dark, base.colors);
+  const seed = accentSeed(preview ?? accentPref());
+  if (seed) Object.assign(vars, accentVars(seed, base.dark, vars["--panel"] ?? base.colors["--panel"]));
+  for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+}
+
+/** 設定の「外観」のアクセントカラーと背景の見本 (開いていれば)。ライト / ダークが変わったら描き直す */
+export function renderPaletteSettings() {
+  const accentBox = document.getElementById("set-accent");
+  const surfaceBox = document.getElementById("set-surface");
+  if (!accentBox || !surfaceBox) return;
+  const current = accentPref();
+  const custom = current.startsWith("#") ? current : null;
+  const surface = surfaceVars(surfacePref(), base.dark, base.colors);
+  const panel = surface["--panel"] ?? base.colors["--panel"];
+  accentBox.innerHTML =
+    ACCENTS.map((a) => {
+      const color = a.id === DEFAULT_ACCENT ? base.colors["--accent"] : accentVars(a.seed, base.dark, panel)["--accent"];
+      return `<label class="swatch" title="${esc(tr(a.name))}"><input type="radio" name="set-accent" value="${a.id}" aria-label="${esc(tr(a.name))}" ${a.id === current ? "checked" : ""}><span style="background:${color}"></span></label>`;
+    }).join("") +
+    `<label class="swatch swatch-custom${custom ? " on" : ""}" title="${esc(tr("カスタム"))}"><input type="color" id="set-accent-color" aria-label="${esc(tr("カスタム"))}" value="${custom ?? "#2f6fe4"}"><span${custom ? ` style="background:${custom}"` : ""}></span></label>`;
+  surfaceBox.innerHTML = SURFACES.map((s) => {
+    const c = { ...base.colors, ...surfaceVars(s.id, base.dark, base.colors) };
+    return `<label class="surface-item"><input type="radio" name="set-surface" value="${s.id}" ${s.id === surfacePref() ? "checked" : ""}><span class="surface-swatch" style="--sw-side:${c["--sidebar"]};--sw-bg:${c["--bg"]};--sw-panel:${c["--panel"]};--sw-border:${c["--border"]}"></span><span class="surface-name">${esc(tr(s.name))}</span></label>`;
+  }).join("");
+}
+
+/** 設定の「外観」の色の欄の操作 (中身は描き直すので、外の箱で受ける) */
+export function bindPaletteSettings(root: HTMLElement) {
+  const accentBox = root.querySelector<HTMLElement>("#set-accent")!;
+  accentBox.addEventListener("change", (e) => {
+    const input = e.target as HTMLInputElement;
+    setStored("accent", input.type === "color" ? input.value : input.value === DEFAULT_ACCENT ? null : input.value);
+    applyPalette();
+    renderPaletteSettings();
+  });
+  // 色を選んでいる間は、保存せずに画面だけ変える
+  accentBox.addEventListener("input", (e) => {
+    const input = e.target as HTMLInputElement;
+    if (input.type === "color") applyPalette(input.value);
+  });
+  root.querySelector<HTMLElement>("#set-surface")!.addEventListener("change", (e) => {
+    const v = (e.target as HTMLInputElement).value;
+    setStored("surface", v === DEFAULT_SURFACE ? null : v);
+    applyPalette();
+    renderPaletteSettings();
+  });
+  renderPaletteSettings();
 }

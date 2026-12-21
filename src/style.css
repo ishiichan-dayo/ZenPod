@@ -1175,7 +1175,7 @@ body.side-reordering .side-item {
 .drop-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(47, 111, 228, 0.12);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   border: 3px dashed var(--accent);
   display: grid;
   place-items: center;
@@ -1183,7 +1183,7 @@ body.side-reordering .side-item {
   z-index: 50;
 }
 .drop-overlay.over-target {
-  background: rgba(47, 111, 228, 0.05);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 .drop-card {
   background: var(--panel);
@@ -7510,4 +7510,91 @@ body.reordering #view-switch {
   margin-top: 8px;
   color: var(--danger);
   font-size: 13px;
+}
+
+/* 設定の外観: アクセントカラーと背景の見本。選んだものは外側の輪で示す */
+.set-title-gap {
+  margin-top: 16px;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.swatch {
+  position: relative;
+  display: block;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+.swatch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.swatch span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+}
+.swatch-custom span {
+  background: conic-gradient(#e5484d, #f5a623, #f5d90a, #30a46c, #12a594, #3e63dd, #8e4ec6, #d6409f, #e5484d);
+}
+.swatch input:checked + span,
+.swatch-custom.on span {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--text);
+}
+.swatch input:focus-visible + span,
+.surface-item input:focus-visible + .surface-swatch {
+  outline: 2px solid var(--sel-focus);
+  outline-offset: 4px;
+}
+.surfaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.surface-item {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.surface-item input {
+  position: absolute;
+  opacity: 0;
+  margin: 0;
+  pointer-events: none;
+}
+/* 小さな窓: 左がサイドバー、右が地とパネル */
+.surface-swatch {
+  width: 72px;
+  height: 48px;
+  border-radius: 8px;
+  border: 1px solid var(--sw-border);
+  background:
+    linear-gradient(var(--sw-panel), var(--sw-panel)) 32px 8px / 32px 32px no-repeat,
+    linear-gradient(90deg, var(--sw-side) 0 24px, var(--sw-bg) 24px);
+  background-clip: padding-box;
+}
+.surface-item input:checked + .surface-swatch {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--text);
+}
+.surface-name {
+  font-size: 12px;
+  color: var(--muted);
+}
+.surface-item input:checked ~ .surface-name {
+  color: var(--text);
 }

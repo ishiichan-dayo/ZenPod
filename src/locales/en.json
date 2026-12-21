@@ -1301,5 +1301,19 @@
   "「{w}」はオプションではありません (- で始まる名前と値の組で書きます)": "\"{w}\" isn't an option. Write each option as a name starting with - followed by its value",
   "{o} は使えません (符号化の設定だけを指定できます)": "{o} can't be used. Only encoder settings are allowed",
   "{o} の値がありません": "{o} needs a value",
-  "{o} の値「{v}」は使えません": "\"{v}\" can't be used as the value of {o}"
+  "{o} の値「{v}」は使えません": "\"{v}\" can't be used as the value of {o}",
+  "アクセントカラー": "Accent color",
+  "背景": "Background",
+  "ブルー": "Blue",
+  "インディゴ": "Indigo",
+  "パープル": "Purple",
+  "ピンク": "Pink",
+  "オレンジ": "Orange",
+  "ティール": "Teal",
+  "グラファイト": "Graphite",
+  "標準": "Standard",
+  "ウォーム": "Warm",
+  "セージ": "Sage",
+  "スレート": "Slate",
+  "モノトーン": "Monochrome"
 }

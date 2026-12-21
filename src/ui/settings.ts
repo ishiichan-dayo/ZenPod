@@ -9,7 +9,14 @@ import type { SettingsCat } from "../app/state";
 import { fmtBytes } from "../domain/format";
 import type { DeviceInfo, Snapshot } from "../domain/types";
 import { getStored, pref, prefStore, setPref, setStored, setStoredLocal } from "../infra/prefs";
-import { applyTheme, changeZoom, renderZoomSetting, themePref } from "./appearance";
+import {
+  applyTheme,
+  bindPaletteSettings,
+  changeZoom,
+  renderPaletteSettings,
+  renderZoomSetting,
+  themePref,
+} from "./appearance";
 import type { Theme } from "./appearance";
 import { DEV_ACTIONS, devCanRun, devSettingsHtml } from "./dev";
 import { generateReadings } from "./dialogs/readings";
@@ -167,6 +174,12 @@ export async function openSettings() {
           )
           .join("")}
       </div>
+    </div>
+    <div class="set-card">
+      <div class="set-title">${esc(tr("アクセントカラー"))}</div>
+      <div id="set-accent" class="swatches" role="radiogroup" aria-label="${esc(tr("アクセントカラー"))}"></div>
+      <div class="set-title set-title-gap">${esc(tr("背景"))}</div>
+      <div id="set-surface" class="surfaces" role="radiogroup" aria-label="${esc(tr("背景"))}"></div>
     </div>
     <div class="set-card">
       <div class="set-title">${esc(tr("表示の大きさ"))}</div>
@@ -404,8 +417,10 @@ export async function openSettings() {
     r.addEventListener("change", () => {
       setStored("theme", r.value === "system" ? null : r.value);
       applyTheme();
+      renderPaletteSettings();
     }),
   );
+  bindPaletteSettings(root);
   root.querySelectorAll<HTMLInputElement>("[data-pref]").forEach((b) =>
     b.addEventListener("change", () => setPref(b.dataset.pref!, b.checked)),
   );

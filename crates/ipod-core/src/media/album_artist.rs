@@ -2,6 +2,7 @@
 //!
 //! アルバムアーティストのタグがあればアーティストに移し、元のアーティストは曲名の `(feat. ...)` に残す。
 //! 元のアーティストや曲名の feat の表記ゆれ (区切り・各国語の feat の印・括弧) をまとめて扱う。
+//! コンピレーションの曲は、アルバムアーティストが「Various Artists」などのまとめ役の名前になるので変換しない。
 
 use std::path::Path;
 
@@ -26,8 +27,13 @@ pub struct AlbumArtistConversion {
 /// ` (feat. ...)` として残す。元のアーティストの区切り (カンマ・セミコロン・&・スラッシュ・feat./ft./avec など) は
 /// よく使われる形をまとめて扱う。アルバムアーティストの名前が一覧の先頭・真ん中・末尾のどこにあっても、
 /// 1 つの塊として取り除く。曲名に既に feat があればまとめて重複を除く。
-/// アルバムアーティスト名に `&` が含まれていても、アルバムアーティスト全体を 1 つの名前として扱う
+/// アルバムアーティスト名に `&` が含まれていても、アルバムアーティスト全体を 1 つの名前として扱う。
+/// コンピレーションの曲 (`compilation` の印がある曲) は、アルバムアーティストをアーティストにすると
+/// 曲ごとのアーティストが「Various Artists」などに変わってしまうので、タグを変えない
 pub fn convert_album_artist(info: &mut MediaInfo) -> AlbumArtistConversion {
+    if info.compilation {
+        return AlbumArtistConversion::default();
+    }
     let Some(aa) = info.album_artist.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
         return AlbumArtistConversion::default();
     };

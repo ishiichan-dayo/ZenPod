@@ -86,7 +86,8 @@ pub struct TransferOptions {
     /// カスタムの変換先 (変換先が "custom:<id>" のとき、ここから探す)
     #[serde(default)]
     pub custom_converts: Vec<CustomConvert>,
-    /// アルバムアーティストのタグをアーティストのタグに変換して送る (`AddOptions::album_artist_to_artist`。iPod OS だけ)
+    /// アルバムアーティストのタグをアーティストのタグに変換して送る (`AddOptions::album_artist_to_artist`。iPod OS だけ。
+    /// コンピレーションの曲は変換しない)
     #[serde(default)]
     pub album_artist_to_artist: bool,
 }

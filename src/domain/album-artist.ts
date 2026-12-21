@@ -329,12 +329,15 @@ export function titleMatchKey(title: string): string {
   return feats.length ? `${main} (feat. ${feats.join(", ")})` : title;
 }
 
-/** 変換後のタグ (曲名・アーティスト)。アルバムアーティストが無ければ null */
+/** 変換後のタグ (曲名・アーティスト)。アルバムアーティストが無ければ null。
+ * コンピレーションの曲は Rust 側の変換と同じくそのまま (null) */
 export function convertAlbumArtistTags(
   title: string,
   artist: string,
   albumArtist: string,
+  compilation = false,
 ): { title: string; artist: string } | null {
+  if (compilation) return null;
   const aa = albumArtist.trim();
   if (!aa) return null;
   const parsed = parseArtist(artist, aa);

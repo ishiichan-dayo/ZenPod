@@ -115,7 +115,7 @@ export function onIpodIndex(): (t: Track) => boolean {
     if (v === undefined) {
       // 元のタグの曲と、アルバムアーティストをアーティストに変換した後のタグの曲のどちらが iPod にあっても「On iPod」にする
       const keys = [key(t)];
-      const converted = convertAlbumArtistTags(t.title, t.artist, t.albumArtist);
+      const converted = convertAlbumArtistTags(t.title, t.artist, t.albumArtist, t.compilation);
       if (converted) {
         const k = keyOf(converted.title, converted.artist, t.album);
         if (!keys.includes(k)) keys.push(k);

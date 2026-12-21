@@ -1,6 +1,7 @@
 //! 転送時の設定「アルバムアーティストをアーティストに変換する」。
 //! アルバムアーティストのタグがある曲は、iPod に置くコピーのアーティストをアルバムアーティストにして、
-//! アルバムアーティストのタグを消す。PC の元のファイルは変えない。iPod OS と Rockbox の両方
+//! アルバムアーティストのタグを消す。PC の元のファイルは変えない。変換するのは iPod OS だけで、
+//! Rockbox とコンピレーションの曲は変換しない。
 
 use std::path::{Path, PathBuf};
 
@@ -248,4 +249,72 @@ fn album_artist_feat_heuristics() {
     let mut info = MediaInfo { title: Some("Song Title".into()), artist: Some("Artist".into()), ..Default::default() };
     assert!(!media::album_artist_to_artist(&mut info));
     assert_eq!((info.title.as_deref(), info.artist.as_deref()), (Some("Song Title"), Some("Artist")));
+}
+
+/// コンピレーションの曲は、アルバムアーティストが「Various Artists」などでも変換しない (曲ごとのアーティストを残す)
+#[test]
+fn compilation_tracks_are_left_unchanged() {
+    let mut info = MediaInfo {
+        title: Some("Song Title".into()),
+        artist: Some("Guest A".into()),
+        album_artist: Some("Various Artists".into()),
+        compilation: true,
+        ..Default::default()
+    };
+    let conversion = media::convert_album_artist(&mut info);
+    assert!(!conversion.converted);
+    assert!(!conversion.title_changed);
+    assert_eq!(info.title.as_deref(), Some("Song Title"));
+    assert_eq!(info.artist.as_deref(), Some("Guest A"));
+    assert_eq!(info.album_artist.as_deref(), Some("Various Artists"));
+    assert!(!media::album_artist_to_artist(&mut info));
+
+    // ファイルのコンピレーションの印も見る。iPod に入れるコピーもそのまま
+    let base = std::env::temp_dir().join(format!("zenpod-album-artist-comp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let src = base.join("song.mp3");
+    std::fs::copy(fixture("plain.mp3"), &src).unwrap();
+    media::write_tags(
+        &src,
+        &TagEdit {
+            title: Some("Song Title".into()),
+            artist: Some("Guest A".into()),
+            album: Some("Album".into()),
+            album_artist: Some("Various Artists".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    {
+        use lofty::config::WriteOptions;
+        use lofty::prelude::*;
+        let mut tf = lofty::read_from_path(&src).unwrap();
+        let tag = tf.primary_tag_mut().unwrap();
+        tag.insert_text(ItemKey::FlagCompilation, "1".into());
+        tag.save_to_path(&src, WriteOptions::default()).unwrap();
+    }
+    assert!(media::read_info(&src).unwrap().compilation);
+
+    let root = base.join("ipod");
+    fake_ipod(&root, false);
+    let mut lib = Library::open(&root, Mode::Ipod, None).unwrap();
+    let opts = AddOptions { auto_reading: false, artwork: false, album_artist_to_artist: true, ..Default::default() };
+    let AddOutcome::Added { track, .. } = lib.add_file(&src, None, &opts).unwrap() else {
+        panic!("added");
+    };
+    assert_eq!(
+        (track.title.as_str(), track.artist.as_str(), track.album_artist.as_str()),
+        ("Song Title", "Guest A", "Various Artists")
+    );
+    let dest = lib.track_file(track.id.parse().unwrap()).unwrap();
+    let got = media::read_info(&dest).unwrap();
+    assert_eq!(
+        (got.title.as_deref(), got.artist.as_deref(), got.album_artist.as_deref()),
+        (Some("Song Title"), Some("Guest A"), Some("Various Artists"))
+    );
+    assert!(got.compilation);
+    // 変換しないので、元のタグのまま重複と分かる
+    assert!(matches!(lib.add_file(&src, None, &opts).unwrap(), AddOutcome::Duplicate { .. }));
+    let _ = std::fs::remove_dir_all(&base);
 }

@@ -46,7 +46,7 @@ pub struct AddOptions {
     pub flac_as_is: bool,
     /// アルバムアーティストのタグをアーティストのタグに変換して送る (`media::convert_album_artist`。
     /// iPod OS だけ。Rockbox はアルバムアーティストをそのまま扱えるので変換しない)。
-    /// 元のアーティストが違うときは曲名に (feat. ...) として残す。
+    /// 元のアーティストが違うときは曲名に (feat. ...) として残す。コンピレーションの曲は変換しない。
     /// タグを書き換えるのは iPod に置くコピーだけで、PC の元のファイルは変えない
     pub album_artist_to_artist: bool,
 }

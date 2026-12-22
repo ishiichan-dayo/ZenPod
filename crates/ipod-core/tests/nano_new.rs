@@ -172,3 +172,22 @@ fn merges_play_counts_plist() {
     assert_eq!(Ipod::open(&root).unwrap().tracks()[0].play_count, 4);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 2.12.12 までの版が libgpod の形で書いた 6G / 7G は、開くと書き直しが要ると分かり、保存で直る
+#[test]
+fn nano7_old_shape_is_rewritten_on_save() {
+    use ipod_core::ipod::sqlitedb::{self, ItlpOptions, Shape};
+    let root = base("7g-old");
+    fake_nano(&root, "", 5);
+    drop(add_and_save(&root));
+    assert!(!Ipod::open(&root).unwrap().is_dirty());
+    let old = ItlpOptions { uuid: GUID, post_process: None, shape: Shape::Nano5 };
+    sqlitedb::write_itlp(&itunes(&root), Ipod::open(&root).unwrap().db(), &old, &|_| Ok(vec![0; 57])).unwrap();
+    let mut ipod = Ipod::open(&root).unwrap();
+    assert!(ipod.is_dirty());
+    ipod.save().unwrap();
+    assert!(!sqlitedb::needs_rewrite(&itunes(&root)));
+    check_itlp(&root, 1, 57);
+    assert!(!Ipod::open(&root).unwrap().is_dirty());
+    let _ = std::fs::remove_dir_all(&root);
+}

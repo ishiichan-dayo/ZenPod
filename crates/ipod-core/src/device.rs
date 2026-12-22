@@ -57,6 +57,9 @@ pub struct DeviceInfo {
     pub shuffle: Option<SdFormat>,
     /// nano 5G 以降: 縮めた iTunesCDB と SQLite のデータベース (iTunes Library.itlp) で持つ
     pub sqlite_db: bool,
+    /// SQLite のデータベースの版を分けるため (nano 6G か)
+    #[serde(skip)]
+    pub generation_is_nano6: bool,
     pub total_bytes: u64,
     pub free_bytes: u64,
 }
@@ -323,6 +326,7 @@ pub fn probe_timed(root: &Path, existing_db_scheme: Option<u16>, times: &mut Ope
         music_dirs,
         shuffle,
         sqlite_db,
+        generation_is_nano6: matches!(m.generation, Some(Gen::Nano6)),
         total_bytes,
         free_bytes,
     }

@@ -104,6 +104,10 @@ Copyright (c) 2011, Aleksey Kravchenko <rhash.admin@gmail.com>
 
 ---
 
+- **iOpenPod (src/iPodDB/SQLiteDB, Copyright (C) 2025-2026 John Gibbons)** (GPL-3.0-or-later) — https://github.com/TheRealSavi/iOpenPod (ported to `crates/ipod-core/src/ipod/sqlitedb/late.rs`)
+
+---
+
 - **@tauri-apps/api** 2.12.5 (Apache-2.0 OR MIT; used under MIT) — https://www.npmjs.com/package/@tauri-apps/api
 - **tauri** 2.12.7 (Apache-2.0 OR MIT; used under MIT) — https://github.com/tauri-apps/tauri
 - **tauri-plugin-dialog** 2.8.4 (Apache-2.0 OR MIT; used under MIT) — https://github.com/tauri-apps/plugins-workspace

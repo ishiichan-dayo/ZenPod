@@ -158,6 +158,13 @@ PORTED = [
         "url": "https://sourceforge.net/projects/gtkpod/",
         "file": "crates/ipod-core/src/ipod/{hash72,cdb,sqlitedb,shuffle}.rs",
     },
+    {
+        # ZenPod と同じ GPL-3.0-or-later。文は LICENSE と同じなので載せない
+        "name": "iOpenPod (src/iPodDB/SQLiteDB, Copyright (C) 2025-2026 John Gibbons)",
+        "license": "GPL-3.0-or-later",
+        "url": "https://github.com/TheRealSavi/iOpenPod",
+        "file": "crates/ipod-core/src/ipod/sqlitedb/late.rs",
+    },
 ]
 
 

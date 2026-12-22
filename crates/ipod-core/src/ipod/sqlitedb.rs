@@ -37,7 +37,11 @@ use super::itunesdb::*;
 use crate::error::{Error, Result};
 use crate::t;
 
+mod late;
+
 pub const ITLP_DIR: &str = "iTunes Library.itlp";
+/// 6G / 7G: ZenPod が初めて書く前の iTunes Library.itlp の写し
+const ITLP_BACKUP_DIR: &str = "iTunes Library.itlp.zenpod-backup";
 const POST_PROCESS_KEY: &str = "com.apple.mobile.iTunes.SQLMusicLibraryPostProcessCommands";
 const CBK_BLOCK: usize = 1024;
 /// 作る順 (iTunes Library.itlp に置き換える順でもある)
@@ -55,6 +59,15 @@ const MEDIA_MOVIE: u32 = 1 << 1;
 const MEDIA_MUSICVIDEO: u32 = 1 << 5;
 const MEDIA_TVSHOW: u32 = 1 << 6;
 
+/// データベースの形
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// libgpod と同じ形
+    Nano5,
+    Nano6,
+    Nano7,
+}
+
 /// 書くときの設定
 pub struct ItlpOptions<'a> {
     /// FireWire GUID / UUID (16 進の文字列)。libgpod は iPhone の後処理の SQL を本体から取るときにだけ使う。
@@ -62,6 +75,7 @@ pub struct ItlpOptions<'a> {
     pub uuid: &'a str,
     /// SysInfoExtended の `com.apple.mobile.iTunes.SQLMusicLibraryPostProcessCommands` (`post_process_commands` で取る)
     pub post_process: Option<&'a plist::Dictionary>,
+    pub shape: Shape,
 }
 
 /// `<itunes_dir>/iTunes Library.itlp/` に 5 つのデータベースと `Locations.itdb.cbk` を書く。
@@ -83,7 +97,10 @@ pub fn write_itlp(
     fs::create_dir_all(&itlp)?;
 
     let tmp = TempDir::new()?;
-    build_itdb_files(tmp.path(), db, opts, sign)?;
+    build_itdb_files(tmp.path(), db, opts, &itlp, sign)?;
+    if opts.shape != Shape::Nano5 {
+        backup_itlp(itunes_dir, &itlp);
+    }
 
     // 先に全部を隣に写してから名前を付け替える (途中で失敗しても古い組のまま残る)
     let staged: Vec<(PathBuf, PathBuf)> = FILES
@@ -100,7 +117,40 @@ pub fn write_itlp(
     for (part, dst) in &staged {
         fs::rename(part, dst)?;
     }
+    // 前のデータベースの書きかけの記録が残っていると、新しい中身に当てられて壊れる
+    for (_, dst) in &staged {
+        for tail in ["-journal", "-wal", "-shm"] {
+            let mut p = dst.clone().into_os_string();
+            p.push(tail);
+            let _ = fs::remove_file(p);
+        }
+    }
     Ok(())
+}
+
+/// 6G / 7G の本体が読めない形 (2.12.12 までの ZenPod が書いたもの) か、データベースが無いか
+pub fn needs_rewrite(itunes_dir: &Path) -> bool {
+    !late::is_native(&itunes_dir.join(ITLP_DIR))
+}
+
+/// iTunes の書いたデータベースを一度だけ写しておく。失敗しても続ける
+fn backup_itlp(itunes_dir: &Path, itlp: &Path) {
+    let backup = itunes_dir.join(ITLP_BACKUP_DIR);
+    if backup.exists() || !late::is_native(itlp) {
+        return;
+    }
+    let part = itunes_dir.join(format!("{ITLP_BACKUP_DIR}.tmp"));
+    let copy = || -> std::io::Result<()> {
+        fs::create_dir_all(&part)?;
+        for f in FILES {
+            copy_synced(&itlp.join(f), &part.join(f))?;
+        }
+        fs::rename(&part, &backup)
+    };
+    if let Err(e) = copy() {
+        log::warn!("itlp backup: {e}");
+        let _ = fs::remove_dir_all(&part);
+    }
 }
 
 /// SysInfoExtended (XML の plist) から後処理の SQL の辞書を取り出す。無ければ None
@@ -131,13 +181,16 @@ pub fn locations_cbk(locations: &[u8], sign: &dyn Fn(&[u8; 20]) -> Result<Vec<u8
 // 作る
 // ============================================================
 
-fn build_itdb_files(dir: &Path, db: &ITunesDb, opts: &ItlpOptions, sign: &dyn Fn(&[u8; 20]) -> Result<Vec<u8>>) -> Result<()> {
+fn build_itdb_files(dir: &Path, db: &ITunesDb, opts: &ItlpOptions, itlp: &Path, sign: &dyn Fn(&[u8; 20]) -> Result<Vec<u8>>) -> Result<()> {
     let cx = Cx::new(db);
     mk_dynamic(dir, &cx)?;
     mk_extras(dir, &cx)?;
     mk_genius(dir)?;
     mk_library(dir, &cx)?;
     mk_locations(dir, &cx)?;
+    if opts.shape != Shape::Nano5 {
+        late::apply(dir, &cx, opts.shape == Shape::Nano6, itlp)?;
+    }
     if let Some(dict) = opts.post_process {
         run_post_process_commands(dir, dict);
     }

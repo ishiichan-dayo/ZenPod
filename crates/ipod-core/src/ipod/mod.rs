@@ -214,6 +214,12 @@ impl Ipod {
         let scheme = (cdb_raw.is_some() || has_db).then(|| db.hashing_scheme());
         let info = device::probe_timed(root, scheme, &mut times);
         let hash_info = if info.checksum == ChecksumKind::Hash72 { load_hash_info(root, &info, cdb_raw.as_deref()) } else { None };
+        // 以前の版が 6G / 7G の本体では読めない形で書いたデータベースは、次の保存 (取り出しも) で書き直す。
+        // GUID が無いと保存できず取り出しまで失敗するので、そのときは触らない
+        if info.checksum == ChecksumKind::HashAb && info.firewire_id_bytes().is_some() && !db.tracks.is_empty() && sqlitedb::needs_rewrite(&itunes) {
+            log::info!("itlp: needs rewrite");
+            dirty = true;
+        }
         if info.shuffle.is_some() {
             // シャッフルの順 (iTunesSD の曲の番号) は曲の並びが変わると合わなくなる (libgpod も保存で消す)
             let p = itunes.join("iTunesShuffle");
@@ -387,7 +393,12 @@ impl Ipod {
                 _ => Err(Error::Other("no signature for Locations.itdb.cbk".into())),
             }
         };
-        let opts = sqlitedb::ItlpOptions { uuid: &uuid, post_process: post_process.as_ref() };
+        let shape = match checksum {
+            ChecksumKind::HashAb if self.info.generation_is_nano6 => sqlitedb::Shape::Nano6,
+            ChecksumKind::HashAb => sqlitedb::Shape::Nano7,
+            _ => sqlitedb::Shape::Nano5,
+        };
+        let opts = sqlitedb::ItlpOptions { uuid: &uuid, post_process: post_process.as_ref(), shape };
         sqlitedb::write_itlp(itunes, &self.db, &opts, &sign)
     }
 

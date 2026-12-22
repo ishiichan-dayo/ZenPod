@@ -458,6 +458,11 @@ impl Playlist {
             .find(|m| rd32(m, 0x0C) == kind)
             .map(|m| m.as_slice())
     }
+    /// 条件の MHOD (51) の中身 (SQLite の smart_criteria と同じ "SLst" から)
+    pub(crate) fn rules_blob(&self) -> Option<&[u8]> {
+        let m = self.spl_mhod(MHOD_SPLRULES)?;
+        m.get(rd32(m, 4) as usize..)
+    }
     /// スマートプレイリストの設定と条件。条件の MHOD が無ければ空の条件
     pub fn smart(&self) -> Option<(SmartPrefs, Rules)> {
         let prefs = SmartPrefs::from_mhod(self.spl_mhod(MHOD_SPLPREF)?).ok()?;

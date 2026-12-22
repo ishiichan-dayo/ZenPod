@@ -7,7 +7,8 @@ use ipod_core::domain::audio::MediaKind;
 use ipod_core::domain::track::AddOptions;
 use ipod_core::ipod::itunesdb::ITunesDb;
 use ipod_core::library::{Library, Mode};
-use ipod_core::media::chapters::read_chapters;
+use ipod_core::domain::track::TagEdit;
+use ipod_core::media::{self, chapters::read_chapters};
 
 fn which_ffmpeg() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
@@ -122,4 +123,76 @@ fn transfer_writes_chapters() {
     let mut lib = Library::open(&ipod, Mode::Ipod, None).unwrap();
     lib.save().unwrap();
     assert_eq!(db(&ipod).tracks[0].chapters(), want);
+}
+
+fn atom(name: &[u8], body: &[u8]) -> Vec<u8> {
+    let mut b = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+    b.extend_from_slice(name);
+    b.extend_from_slice(body);
+    b
+}
+
+/// 値を並べた項目 (data の箱を値の数だけ持つ)
+fn item(name: &[u8], values: &[&str]) -> Vec<u8> {
+    let data: Vec<u8> = values.iter().flat_map(|v| atom(b"data", &[&[0, 0, 0, 1, 0, 0, 0, 0], v.as_bytes()].concat())).collect();
+    atom(name, &data)
+}
+
+/// 箱の並びを `path` の順にたどり、一番奥の箱の中身を `ilst` に替える (moov は mdat の後ろなので、大きさが変わってもよい)
+fn replace_ilst(b: &[u8], path: &[&[u8; 4]], ilst: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at + 8 <= b.len() {
+        let size = u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+        let (name, body) = (&b[at + 4..at + 8], &b[at + 8..at + size]);
+        if name != path[0] {
+            out.extend_from_slice(&b[at..at + size]);
+        } else if path.len() == 1 {
+            out.extend(atom(name, ilst));
+        } else {
+            // meta は版と印の 4 バイトの後に子の箱が続く
+            let skip = if name == b"meta" { 4 } else { 0 };
+            out.extend(atom(name, &[&body[..skip], &replace_ilst(&body[skip..], &path[1..], ilst)].concat()));
+        }
+        at += size;
+    }
+    out
+}
+
+/// 題名の項目に章の名前も全部入った M4B で、本の題名を使う (#34 の続き。報告者のファイルの詳細情報と同じ並び)
+#[test]
+fn title_among_chapter_names() {
+    let Some(ffmpeg) = which_ffmpeg() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let nam = b"\xa9nam";
+    let cmt = b"\xa9cmt";
+    let base = std::fs::read(book(&ffmpeg, dir.path(), "a.m4b", "aac")).unwrap();
+    let make = |name: &str, first: &[&str], comment: &[&str]| {
+        let ilst = [
+            item(nam, first),
+            item(cmt, comment),
+            item(nam, &["第 1 章 𠮷"]),
+            item(cmt, &["第 1 章 𠮷"]),
+            item(nam, &["Chapter Two"]),
+            item(cmt, &["Chapter Two"]),
+            item(b"\xa9ART", &["作者"]),
+            item(b"\xa9alb", &["本の題名 (Unabridged)"]),
+        ]
+        .concat();
+        let p = dir.path().join(name);
+        std::fs::write(&p, replace_ilst(&base, &[b"moov", b"udta", b"meta", b"ilst"], &ilst)).unwrap();
+        p
+    };
+    let p = make("many.m4b", &["Opening Credits", "本の題名"], &["Opening Credits", "Opening Credits", "本の説明"]);
+    assert_eq!(read_chapters(&p, 12_000), expected());
+    for info in [media::read_info(&p).unwrap(), media::fastread::read_info(&p).unwrap()] {
+        assert_eq!(info.title.as_deref(), Some("本の題名"));
+        assert_eq!(info.comment.as_deref(), Some("本の説明"));
+    }
+    // 題名を直せば、直した題名になる
+    media::write_tags(&p, &TagEdit { title: Some("直した題名".into()), ..Default::default() }).unwrap();
+    assert_eq!(media::read_info(&p).unwrap().title.as_deref(), Some("直した題名"));
+    // 章の名前しか無ければ先頭のまま
+    let p = make("only.m4b", &["Opening Credits"], &["Opening Credits"]);
+    assert_eq!(media::read_info(&p).unwrap().title.as_deref(), Some("Opening Credits"));
 }

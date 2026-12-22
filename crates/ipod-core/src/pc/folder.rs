@@ -92,6 +92,11 @@ struct CacheEntry {
 // 4: タグが複数あるファイルは空の項目をほかのタグから補う。読めなかった曲を覚えていたかもしれないので読み直す
 const CACHE_VER: u32 = 4;
 
+/// 覚えた曲の版。M4B だけは、題名に章の名前を使っていた版の分を読み直す (ほかの曲まで全部読み直さない)
+fn cache_ver(name: &str) -> u32 {
+    if name.to_ascii_lowercase().ends_with(".m4b") { CACHE_VER + 1 } else { CACHE_VER }
+}
+
 /// フォルダ内の音声ファイル (サブフォルダ含む、パス順)。
 /// 隠しファイル・隠しフォルダは除く (Mac 形式でないドライブに macOS が作る `._曲.flac` は音声ではない)
 pub fn audio_files(root: &Path) -> Vec<PathBuf> {
@@ -365,7 +370,7 @@ pub fn cached_folder_tracks(root: &Path, cache_path: &Path) -> Vec<PcTrack> {
     let root = root.trim_end_matches(['/', '\\']);
     let mut v: Vec<PcTrack> = load_cache(Some(cache_path))
         .into_iter()
-        .filter(|(k, c)| c.ver == CACHE_VER && k.strip_prefix(root).is_some_and(|rest| rest.starts_with(['/', '\\'])))
+        .filter(|(k, c)| c.ver == cache_ver(k) && k.strip_prefix(root).is_some_and(|rest| rest.starts_with(['/', '\\'])))
         .map(|(k, c)| {
             let mut t = c.track;
             t.path = k;
@@ -475,7 +480,7 @@ pub fn cached_device_tracks(files: &[FileStat], cache_path: &Path, root: &Path) 
         .map(|(f, m, size)| {
             let mtime = m.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let c = cache.get(&cache_key(f, Some(root)))?;
-            (c.mtime == mtime && c.size == *size && c.ver == CACHE_VER).then(|| {
+            (c.mtime == mtime && c.size == *size && c.ver == cache_ver(&f.to_string_lossy())).then(|| {
                 let mut t = c.track.clone();
                 t.path = f.to_string_lossy().into_owned();
                 t
@@ -505,7 +510,7 @@ fn scan_cached(
     for (i, f) in files.iter().enumerate() {
         let (mtime, size) = stats[i];
         match cache.get(&cache_key(f, root)) {
-            Some(c) if c.mtime == mtime && c.size == size && c.ver == CACHE_VER => {
+            Some(c) if c.mtime == mtime && c.size == size && c.ver == cache_ver(&f.to_string_lossy()) => {
                 // 覚えたときとドライブ文字が違ってもよいように、場所は今のものにする
                 let mut t = c.track.clone();
                 t.path = f.to_string_lossy().into_owned();
@@ -536,7 +541,7 @@ fn scan_cached(
             t.size = size;
             t.from_db = true;
             on_track(&t);
-            cache.insert(cache_key(&files[i], root), CacheEntry { mtime, size, track: t.clone(), ver: CACHE_VER });
+            cache.insert(cache_key(&files[i], root), CacheEntry { mtime, size, track: t.clone(), ver: cache_ver(&t.path) });
             out[i] = Some(t);
             seeded += 1;
         }
@@ -592,7 +597,7 @@ fn scan_cached(
                 mtime,
                 size: t.size,
                 track: t.clone(),
-                ver: CACHE_VER,
+                ver: cache_ver(&t.path),
             },
         );
         out[i] = Some(t);
@@ -636,10 +641,10 @@ pub fn reread_device_files(
     for (mtime, t) in &read {
         let key = cache_key(Path::new(&t.path), Some(root));
         // その間にファイルが変わって読み直された曲 (データベースから埋めた印が無い) は、そちらを残す
-        if cache.get(&key).is_some_and(|c| !c.track.from_db && c.ver == CACHE_VER) {
+        if cache.get(&key).is_some_and(|c| !c.track.from_db && c.ver == cache_ver(&t.path)) {
             continue;
         }
-        cache.insert(key, CacheEntry { mtime: *mtime, size: t.size, track: t.clone(), ver: CACHE_VER });
+        cache.insert(key, CacheEntry { mtime: *mtime, size: t.size, track: t.clone(), ver: cache_ver(&t.path) });
     }
     save_cache(cache_path, &cache);
     read.into_iter().map(|(_, t)| t).collect()

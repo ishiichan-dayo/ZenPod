@@ -229,11 +229,36 @@ pub(crate) fn info_from(tf: &lofty::file::TaggedFile, path: &Path, has_picture: 
     info.podcast_tagged = s(ItemKey::FlagPodcast).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         // 番組の URL は ID3v2 では URL の枠 (WFED) なので、文字ではなく有無で見る
         || tags.iter().any(|t| t.get(ItemKey::PodcastUrl).is_some());
+    if NATIVE_MP4.contains(&ext_of(path).as_str()) {
+        skip_chapter_names(&tags, path, &mut info);
+    }
     info.title_tagged = info.title.is_some();
     if info.title.is_none() {
         info.title = path.file_stem().map(|s| s.to_string_lossy().into_owned());
     }
     info
+}
+
+/// 章付きの M4B には、題名とコメントの項目に全部の章の名前も入れて、先頭が最初の章になっているものがある
+/// (「Opening Credits」「本の題名」「第 1 章」…)。値が複数あるときは、章の名前でない最初の値を使う。
+/// 章の名前しか無ければ先頭のまま。章はファイルを開き直して読むので、値が複数あるときだけ調べる
+fn skip_chapter_names(tags: &[&lofty::tag::Tag], path: &Path, info: &mut MediaInfo) {
+    let values = |k: ItemKey| -> Vec<&str> { tags.iter().flat_map(|t| t.get_strings(k)).map(str::trim).filter(|v| !v.is_empty()).collect() };
+    let titles = values(ItemKey::TrackTitle);
+    if titles.iter().all(|t| *t == titles[0]) {
+        return;
+    }
+    let names: std::collections::HashSet<String> = chapters::read_chapters(path, 0).into_iter().map(|(_, n)| n).collect();
+    if names.is_empty() {
+        return;
+    }
+    let pick = |list: Vec<&str>| list.into_iter().find(|v| !names.contains(*v)).map(str::to_string);
+    if let Some(t) = pick(titles) {
+        info.title = Some(t);
+    }
+    if let Some(c) = pick(values(ItemKey::Comment)) {
+        info.comment = Some(c);
+    }
 }
 
 /// エラーの文に原因 (source) の連なりを付ける。lofty の外側の文は「failed to parse Mp4 file」だけで、

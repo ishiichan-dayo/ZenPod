@@ -650,6 +650,10 @@ impl Ipod {
         t.set_compilation(info.compilation);
         t.set_size(size as u32);
         t.set_length_ms(props.duration_ms);
+        // 変換した・並べ替えた曲も、実際に送ったファイルの章を見る
+        if ext == "m4a" {
+            t.set_chapters(&media::chapters::read_chapters(source, props.duration_ms));
+        }
         t.set_bitrate(props.bitrate_kbps);
         t.set_samplerate(props.sample_rate);
         t.set_samplecount(props.duration_ms as u64 * props.sample_rate as u64 / 1000);

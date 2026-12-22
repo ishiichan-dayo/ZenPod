@@ -725,7 +725,7 @@ fn be32(b: &[u8], o: usize) -> Option<u32> {
 
 /// libgpod の get_mhod (MHOD_ID_CHAPTERDATA) と同じ読み方。None = 読めない (libgpod は章の無い形のままにする)
 #[allow(clippy::type_complexity)]
-fn parse_chapters(m: &[u8]) -> Option<([u32; 3], Vec<(u32, String)>)> {
+pub(crate) fn parse_chapters(m: &[u8]) -> Option<([u32; 3], Vec<(u32, String)>)> {
     let d = m.get(rd32(m, 4) as usize..)?;
     let le = |o: usize| -> Option<u32> { Some(u32::from_le_bytes(d.get(o..o + 4)?.try_into().ok()?)) };
     let unk = [le(0)?, le(4)?, le(8)?];
@@ -768,7 +768,7 @@ fn parse_chapters(m: &[u8]) -> Option<([u32; 3], Vec<(u32, String)>)> {
 }
 
 /// libgpod の itdb_chapterdata_build_chapter_blob_internal と同じ形
-fn build_chapter_blob(unk: [u32; 3], chapters: &[(u32, String)]) -> Vec<u8> {
+pub(crate) fn build_chapter_blob(unk: [u32; 3], chapters: &[(u32, String)]) -> Vec<u8> {
     let mut b = Vec::new();
     let be = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_be_bytes());
     for u in unk {

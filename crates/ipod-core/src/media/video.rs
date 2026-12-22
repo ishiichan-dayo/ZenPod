@@ -203,18 +203,18 @@ pub fn probe_quick(path: &Path, ffmpeg: Option<&Path>) -> Result<VideoInfo> {
 
 // ---------------- MP4 ----------------
 
-fn be16(b: &[u8], o: usize) -> u32 {
+pub(crate) fn be16(b: &[u8], o: usize) -> u32 {
     b.get(o..o + 2).map_or(0, |s| u16::from_be_bytes([s[0], s[1]]) as u32)
 }
-fn be32(b: &[u8], o: usize) -> u32 {
+pub(crate) fn be32(b: &[u8], o: usize) -> u32 {
     b.get(o..o + 4).map_or(0, |s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
 }
-fn be64(b: &[u8], o: usize) -> u64 {
+pub(crate) fn be64(b: &[u8], o: usize) -> u64 {
     b.get(o..o + 8).map_or(0, |s| u64::from_be_bytes(s.try_into().unwrap()))
 }
 
 /// 箱 (atom) の並びを (種類, 中身) で返す。壊れていたらそこで止める
-fn boxes(buf: &[u8]) -> Vec<([u8; 4], &[u8])> {
+pub(crate) fn boxes(buf: &[u8]) -> Vec<([u8; 4], &[u8])> {
     let mut out = Vec::new();
     let mut at = 0usize;
     while at + 8 <= buf.len() {
@@ -236,12 +236,12 @@ fn boxes(buf: &[u8]) -> Vec<([u8; 4], &[u8])> {
     out
 }
 
-fn child<'a>(buf: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+pub(crate) fn child<'a>(buf: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     boxes(buf).into_iter().find(|(k, _)| k == kind).map(|(_, b)| b)
 }
 
 /// ファイルの一番外の箱から moov を探して読む (大きすぎるものは読まない)。(moov, ファイルの大きさ)
-fn read_moov(path: &Path) -> Option<(Vec<u8>, u64)> {
+pub(crate) fn read_moov(path: &Path) -> Option<(Vec<u8>, u64)> {
     let mut f = File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     let mut at = 0u64;

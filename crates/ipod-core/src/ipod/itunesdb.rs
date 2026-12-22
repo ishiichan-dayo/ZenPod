@@ -39,6 +39,8 @@ pub const MHOD_SORT_ALBUM_ARTIST: u32 = 29;
 pub const MHOD_SORT_TITLE: u32 = 27;
 pub const MHOD_SORT_ALBUM: u32 = 28;
 pub const MHOD_SORT_COMPOSER: u32 = 30;
+/// 章の一覧
+const MHOD_CHAPTERS: u32 = 17;
 const MHOD_SPLPREF: u32 = 50;
 const MHOD_SPLRULES: u32 = 51;
 const MHOD_LIBINDEX: u32 = 52;
@@ -1522,7 +1524,28 @@ impl Track {
     }
     /// チャプタの MHOD (17) の生バイト (ヘッダ込み)
     pub fn chapter_mhod(&self) -> Option<&[u8]> {
-        self.raw_mhods.iter().find(|m| rd32(m, 0x0C) == 17).map(|m| m.as_slice())
+        self.raw_mhods.iter().find(|m| rd32(m, 0x0C) == MHOD_CHAPTERS).map(|m| m.as_slice())
+    }
+    /// 章 (始まりのミリ秒, 名前)。空なら外す。iPod はファイルの中の章ではなく、これを見て章を出す。
+    /// 中身は libgpod の mk_mhod (MHOD_ID_CHAPTERDATA) と同じ形 (始まりの 0 は 1 にする)
+    pub fn set_chapters(&mut self, chapters: &[(u32, String)]) {
+        self.raw_mhods.retain(|m| rd32(m, 0x0C) != MHOD_CHAPTERS);
+        if chapters.is_empty() {
+            return;
+        }
+        let list: Vec<(u32, String)> = chapters.iter().map(|(start, title)| ((*start).max(1), title.clone())).collect();
+        let blob = super::sqlitedb::build_chapter_blob([0; 3], &list);
+        let mut m = vec![0u8; 24];
+        m[0..4].copy_from_slice(b"mhod");
+        wr32(&mut m, 4, 24);
+        wr32(&mut m, 8, (24 + blob.len()) as u32);
+        wr32(&mut m, 12, MHOD_CHAPTERS);
+        m.extend_from_slice(&blob);
+        self.raw_mhods.push(m);
+    }
+    /// 章の一覧 (始まりのミリ秒, 名前)。無い・読めないなら空
+    pub fn chapters(&self) -> Vec<(u32, String)> {
+        self.chapter_mhod().and_then(super::sqlitedb::parse_chapters).map(|(_, c)| c).unwrap_or_default()
     }
 }
 

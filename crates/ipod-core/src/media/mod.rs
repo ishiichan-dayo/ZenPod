@@ -1,5 +1,6 @@
 //! 音声ファイル: 形式の判定とタグの読み書き (lofty)・ジャケット・変換
 
+pub mod chapters;
 pub mod convert;
 pub mod cover;
 pub mod details;

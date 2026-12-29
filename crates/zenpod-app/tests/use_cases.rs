@@ -568,6 +568,28 @@ fn screen_opens_only_connected_ipods_and_picked_folders() {
 }
 
 #[test]
+fn ipod_is_identified_by_guid_not_by_place() {
+    let w = World::new();
+    let root = w.empty_ipod();
+    assert!(w.zen.devices.identify_requested(&root).is_err());
+    w.zen.devices.allow_folder(root.clone());
+    let dev = root.join("iPod_Control/Device");
+    std::fs::create_dir_all(&dev).unwrap();
+    let id = |guid: &str| {
+        std::fs::write(dev.join("SysInfo"), format!("FirewireGuid: {guid}\n")).unwrap();
+        w.zen.devices.identify_requested(&root).unwrap()
+    };
+    let first = id("0x000A270015A6C43B");
+    assert_eq!(first.id, "000a270015a6c43b");
+    assert!(!first.has_rockbox);
+    // 同じ場所に別の iPod をつないだら、別のものとして扱う
+    std::fs::create_dir_all(root.join(".rockbox")).unwrap();
+    let second = id("0x000A270015A6C43C");
+    assert_ne!(second.id, first.id);
+    assert!(second.has_rockbox);
+}
+
+#[test]
 fn ffmpeg_is_chosen_only_after_checking() {
     let w = World::new();
     let bin = w.dir.path().join("bin");

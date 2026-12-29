@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use ipod_core::library::Mode;
 use ipod_core::t;
 use tauri::{AppHandle, State, Window};
-use zenpod_app::application::devices::DeviceEntry;
+use zenpod_app::application::devices::{DeviceEntry, DeviceIdentity};
 use zenpod_app::application::snapshot::Snapshot;
 
 use super::{blocking, pick_folder, zen, CmdResult};
@@ -36,6 +36,13 @@ pub async fn pick_device_folder(window: Window, state: State<'_, AppState>) -> C
 pub async fn open_device(app: AppHandle, root: String, mode: Option<Mode>) -> CmdResult<Snapshot> {
     let zen = zen(&app);
     Ok(blocking(move || zen.devices.open_requested(&PathBuf::from(root), mode)).await??)
+}
+
+/// 開く前に iPod を見分ける (前に選んだモードを引くため)。iPod のディスクと USB を見るので別スレッドで
+#[tauri::command]
+pub async fn identify_device(app: AppHandle, root: String) -> CmdResult<DeviceIdentity> {
+    let zen = zen(&app);
+    Ok(blocking(move || zen.devices.identify_requested(&PathBuf::from(root))).await??)
 }
 
 #[tauri::command]

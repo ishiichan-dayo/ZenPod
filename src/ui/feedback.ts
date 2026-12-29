@@ -27,10 +27,16 @@ export function replayClass(el: Element, cls: string) {
   el.classList.add(cls);
 }
 
+/**
+ * WebKitGTK では View Transitions を使わない。NVIDIA などの環境で、初めて使ったときにアプリごと落ちる
+ * (配布リポジトリの Issue #40。https://bugs.webkit.org/show_bug.cgi?id=321683)
+ */
+const viewTransitionCrashes = navigator.userAgent.includes("Linux");
+
 /** View Transitions API があれば、画面の切り替えを滑らかにする (無ければそのまま切り替える) */
 export function withTransition(update: () => void): Promise<void> {
   const d = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
-  if (reduceMotion || !d.startViewTransition) {
+  if (reduceMotion || viewTransitionCrashes || !d.startViewTransition) {
     update();
     return Promise.resolve();
   }

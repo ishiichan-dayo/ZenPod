@@ -86,6 +86,10 @@ pub struct TransferOptions {
     /// カスタムの変換先 (変換先が "custom:<id>" のとき、ここから探す)
     #[serde(default)]
     pub custom_converts: Vec<CustomConvert>,
+    /// アルバムアーティストのタグをアーティストのタグに変換して送る (`AddOptions::album_artist_to_artist`。iPod OS だけ。
+    /// コンピレーション・ポッドキャスト・オーディオブックは変換しない)
+    #[serde(default)]
+    pub album_artist_to_artist: bool,
 }
 
 impl TransferOptions {
@@ -112,6 +116,7 @@ impl TransferOptions {
             convert_all_to,
             shrink_artwork: self.shrink_artwork.then(|| ipod_core::media::cover::embed_size(self.artwork_size)),
             flac_as_is: self.flac_as_is,
+            album_artist_to_artist: self.album_artist_to_artist,
         })
     }
 

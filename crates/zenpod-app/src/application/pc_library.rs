@@ -7,8 +7,9 @@ use std::sync::Arc;
 use ipod_core::domain::track::TagEdit;
 use ipod_core::pc::folder::PcTrack;
 use ipod_core::pc::watch::FolderWatcher;
+use ipod_core::media::ConvertedTags;
 use ipod_core::{media, t};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::artwork::{prepared, EmbeddedArt};
 use super::events::{AppEvent, ArtworkProgress, Count, PcScanTracks};
@@ -17,6 +18,25 @@ use super::pc_visual::PcVisual;
 use super::ports::{AppDirs, EventSink, OnlineCatalog};
 use super::prefs::Prefs;
 use crate::error::{AppError, AppResult};
+
+/// 画面に渡す PC の曲
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PcTrackView {
+    #[serde(flatten)]
+    track: PcTrack,
+    /// アルバムアーティストをアーティストに変換して送ったときの曲名とアーティスト (変わる曲だけ)。
+    /// iPod に同じ曲があるかを、転送と同じ条件で画面が調べるため
+    #[serde(skip_serializing_if = "Option::is_none")]
+    converted: Option<ConvertedTags>,
+}
+
+impl From<PcTrack> for PcTrackView {
+    fn from(track: PcTrack) -> Self {
+        let converted = media::converted_tags(&track.title, &track.artist, &track.album_artist);
+        PcTrackView { track, converted }
+    }
+}
 
 /// PC の曲 1 曲分の編集
 #[derive(Deserialize)]
@@ -78,16 +98,17 @@ impl PcLibrary {
     }
 
     /// 前回読んだときの一覧 (フォルダをたどらない)。開いてすぐ出し、`scan` の結果で置き換える (配布リポジトリの Issue #16)
-    pub fn cached(&self, path: &str) -> AppResult<Vec<PcTrack>> {
+    pub fn cached(&self, path: &str) -> AppResult<Vec<PcTrackView>> {
         self.check_registered(path)?;
-        Ok(self.cache_path().map(|c| ipod_core::pc::folder::cached_folder_tracks(Path::new(path), &c)).unwrap_or_default())
+        let Some(cache) = self.cache_path() else { return Ok(Vec::new()) };
+        Ok(ipod_core::pc::folder::cached_folder_tracks(Path::new(path), &cache).into_iter().map(Into::into).collect())
     }
 
     /// 登録フォルダ (サブフォルダ含む) の曲を読み取る。前回から変わっていないファイルはキャッシュを使う。
     /// 新しく読めた曲は、少しずつ (0.3 秒ごと) `PcScanTracks` で知らせる。
     /// 読む前に監視を始めるので、このあとの変化は `PcFolderChanged` で分かる。
     /// 同じ走査で動画と写真の候補も集め、曲のタグを読む前に数を `PcMedia` で知らせる (配布リポジトリの Issue #34)
-    pub fn scan(&self, path: &str) -> AppResult<Vec<PcTrack>> {
+    pub fn scan(&self, path: &str) -> AppResult<Vec<PcTrackView>> {
         self.check_registered(path)?;
         if Path::new(path).is_dir() {
             self.watcher.watch(Path::new(path));
@@ -112,13 +133,13 @@ impl PcLibrary {
             |done, total| self.events.emit(AppEvent::PcScanProgress(Count { done, total })),
             |found| self.visual.remember(path, found),
             |t| {
-                batch.lock().unwrap().0.push(t.clone());
+                batch.lock().unwrap().0.push(t.clone().into());
                 flush(false);
             },
         )?;
         flush(true);
         self.visual.forget_missing(path, &found);
-        Ok(tracks)
+        Ok(tracks.into_iter().map(Into::into).collect())
     }
 
     /// 一覧用の小さいジャケット

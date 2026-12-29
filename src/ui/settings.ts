@@ -217,6 +217,7 @@ export async function openSettings() {
           <option value="album" ${duplicatesByAlbum() ? "selected" : ""}>${esc(tr("アルバムごと"))}</option>
         </select>
       </div>
+      ${check("albumArtistToArtist", tr("アルバムアーティストをアーティストに変換する"), tr("ほかのアーティストは曲名に (feat. …) として足します。iPod に入れるコピーだけが変わります。"))}
     </div>
     </section>
     <section class="set-section" data-cat="artwork">

@@ -1,5 +1,6 @@
 //! 音声ファイル: 形式の判定とタグの読み書き (lofty)・ジャケット・変換
 
+pub mod album_artist;
 pub mod chapters;
 pub mod convert;
 pub mod cover;
@@ -15,6 +16,8 @@ pub(crate) mod mp4salvage;
 pub mod photo;
 pub mod structure;
 pub mod video;
+
+pub use album_artist::{AlbumArtistConversion, ConvertedTags, convert_album_artist, converted_tags, write_album_artist_as_artist};
 
 use crate::t;
 use std::fs::File;

@@ -95,10 +95,10 @@ let onIpodCache: { snap: Snapshot | null; fn: (t: Track) => boolean } | null = n
 export function onIpodIndex(): (t: Track) => boolean {
   if (onIpodCache?.snap === state.snap) return onIpodCache.fn;
   const norm = (x: string) => x.trim().toLowerCase();
-  const key = (t: Track) => `${norm(t.title)}\u0000${norm(t.artist)}\u0000${norm(t.album)}`;
+  const key = (title: string, artist: string, album: string) => `${norm(title)}\u0000${norm(artist)}\u0000${norm(album)}`;
   const byKey = new Map<string, Track[]>();
   for (const t of state.snap?.tracks ?? []) {
-    const k = key(t);
+    const k = key(t.title, t.artist, t.album);
     const list = byKey.get(k);
     if (list) list.push(t);
     else byKey.set(k, [t]);
@@ -110,9 +110,12 @@ export function onIpodIndex(): (t: Track) => boolean {
   const fn = (t: Track) => {
     let v = memo.get(t);
     if (v === undefined) {
-      v = (byKey.get(key(t)) ?? []).some(
-        (x) => Math.abs(x.durationMs - t.durationMs) < 2000 && sameNr(x.discNr, t.discNr) && sameNr(x.trackNr, t.trackNr),
-      );
+      const has = (k: string) =>
+        (byKey.get(k) ?? []).some(
+          (x) => Math.abs(x.durationMs - t.durationMs) < 2000 && sameNr(x.discNr, t.discNr) && sameNr(x.trackNr, t.trackNr),
+        );
+      // アルバムアーティストをアーティストに変換して送った曲も同じ曲とみる
+      v = has(key(t.title, t.artist, t.album)) || (!!t.converted && has(key(t.converted.title, t.converted.artist, t.album)));
       memo.set(t, v);
     }
     return v;

@@ -7,6 +7,8 @@ export interface Track {
   artist: string;
   album: string;
   albumArtist: string;
+  /** アルバムアーティストをアーティストに変換して送ったときの曲名とアーティスト (PC の曲で、変わる曲だけ) */
+  converted?: { title: string; artist: string };
   genre: string;
   durationMs: number;
   trackNr: number;
@@ -177,6 +179,7 @@ export interface PcTrack {
   artist: string;
   album: string;
   albumArtist: string;
+  converted?: { title: string; artist: string };
   genre: string;
   composer: string;
   durationMs: number;
@@ -206,6 +209,7 @@ export function pcTrackToTrack(p: PcTrack): Track {
     artist: p.artist,
     album: p.album,
     albumArtist: p.albumArtist,
+    converted: p.converted,
     genre: p.genre,
     durationMs: p.durationMs,
     trackNr: p.trackNr,

@@ -4,8 +4,9 @@ use ipod_core::device::DeviceInfo;
 use ipod_core::domain::track::TrackView;
 use ipod_core::domain::video::VideoView;
 use ipod_core::online::artsearch::SearchProgress;
-use ipod_core::pc::folder::PcTrack;
 use serde::Serialize;
+
+use super::pc_library::PcTrackView;
 
 /// 中身はそのまま JSON にする (`OpenProgress(done, total)` は `[done, total]`)
 #[derive(Serialize, Clone)]
@@ -95,7 +96,7 @@ pub struct AlbumRemovalItem {
 pub struct PcScanTracks {
     /// 読んでいる登録フォルダ
     pub folder: String,
-    pub tracks: Vec<PcTrack>,
+    pub tracks: Vec<PcTrackView>,
 }
 
 #[derive(Serialize, Clone)]

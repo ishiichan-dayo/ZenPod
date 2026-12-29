@@ -499,8 +499,8 @@ impl Ipod {
     ) -> Result<AddOutcome> {
         self.check_writable()?;
         let fmt = self.format_for(src, opts)?;
-        let info = media::read_info(src)?;
-
+        let mut info = media::read_info(src)?;
+        // 重複は変換する前のタグで調べる (変換した形の曲も見つかる)
         let dup = self.duplicate_for(&info, opts);
         if let Some((dbid, title)) = &dup
             && !opts.replace_duplicates
@@ -508,6 +508,12 @@ impl Ipod {
             return Ok(AddOutcome::Duplicate { title: title.clone(), id: dbid.to_string() });
         }
         let replace = dup.map(|(dbid, _)| dbid);
+        // ポッドキャストは回の題名で照合するので変えない。オーディオブックの朗読者も feat ではない
+        let conversion = if opts.album_artist_to_artist && media::detect_kind(src, &info) == MediaKind::Music {
+            media::convert_album_artist(&mut info)
+        } else {
+            Default::default()
+        };
 
         // 変換が必要なら一時ファイルへ (「変換して転送」なら、選んだ形式にする曲も)
         let target = self.conversion_target(fmt, &info, opts);
@@ -570,7 +576,7 @@ impl Ipod {
         };
 
         let file = Converted { path: &source, fmt: final_fmt, props: &props };
-        let result = self.copy_and_register(file, &info, src, opts, replace);
+        let result = self.copy_and_register(file, &info, src, opts, replace, conversion);
         if let Some(t) = tmp_file {
             let _ = fs::remove_file(t);
         }
@@ -591,16 +597,17 @@ impl Ipod {
         original: &Path,
         opts: &AddOptions,
         replace: Option<u64>,
+        conversion: media::AlbumArtistConversion,
     ) -> Result<TrackView> {
         let Converted { path: source, fmt, props } = file;
-        let size = fs::metadata(source)?.len();
-        if size > u32::MAX as u64 {
+        let source_size = fs::metadata(source)?.len();
+        if source_size > u32::MAX as u64 {
             return Err(Error::Unsupported(
                 t!("4GB を超えるファイルは転送できません"),
             ));
         }
         let free = fs4::available_space(self.root()).unwrap_or(u64::MAX);
-        if size + FREE_MARGIN > free {
+        if source_size + FREE_MARGIN > free {
             return Err(Error::NoSpace);
         }
 
@@ -615,6 +622,21 @@ impl Ipod {
         if let Err(e) = copy_file(source, &dest) {
             let _ = fs::remove_file(&dest);
             return Err(e.into());
+        }
+        // アルバムアーティストをアーティストに変換する設定なら、iPod に置くコピーのタグを書き換える
+        // (PC の元のファイルは変えない)
+        if conversion.converted
+            && let Err(e) = media::write_album_artist_as_artist(&dest, info, conversion.title_changed)
+        {
+            log::warn!("album artist to artist: {e}");
+        }
+        // タグを書き換えた分で大きさが変わるので、書き込み後に測る
+        let size = fs::metadata(&dest)?.len();
+        if size > u32::MAX as u64 {
+            let _ = fs::remove_file(&dest);
+            return Err(Error::Unsupported(
+                t!("4GB を超えるファイルは転送できません"),
+            ));
         }
 
         // 置き換えるときは同じ dbid を使う (プレイリストは dbid で曲を指すのでそのまま残る)
@@ -727,7 +749,8 @@ impl Ipod {
         Ok(view)
     }
 
-    /// 同じ曲 (曲名・アーティスト・アルバム・ディスク/トラック番号が同じで長さの差が 2 秒未満) の (dbid, 曲名)
+    /// 同じ曲 (曲名・アーティスト・アルバム・ディスク/トラック番号が同じで長さの差が 2 秒未満) の (dbid, 曲名)。
+    /// アルバムアーティストをアーティストに変換して送った曲も、設定に関わらず同じ曲とみる (画面の「iPod」の列と同じ)
     fn find_duplicate(&mut self, info: &media::MediaInfo) -> Option<(u64, String)> {
         let tracks = &self.db.tracks;
         let idx = self.dup_index.get_or_insert_with(|| {
@@ -739,18 +762,22 @@ impl Ipod {
             }
             m
         });
-        let found = idx.get(&dup_key(
-            info.title.as_deref(),
-            info.artist.as_deref(),
-            info.album.as_deref(),
-        ))?;
-        found
-            .iter()
-            .find(|(len, nr, _, _)| {
+        let mut keys = vec![dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref())];
+        if let Some(c) = info.album_artist.as_deref().and_then(|aa| {
+            media::converted_tags(info.title.as_deref().unwrap_or(""), info.artist.as_deref().unwrap_or(""), aa)
+        }) {
+            keys.push(dup_key(Some(&c.title), Some(&c.artist), info.album.as_deref()));
+        }
+        for key in keys {
+            let Some(found) = idx.get(&key) else { continue };
+            if let Some(hit) = found.iter().find(|(len, nr, _, _)| {
                 (*len as i64 - info.duration_ms as i64).abs() < 2000
                     && same_number(*nr, (info.disc_nr, info.track_nr))
-            })
-            .map(|(_, _, title, dbid)| (*dbid, title.clone()))
+            }) {
+                return Some((hit.3, hit.2.clone()));
+            }
+        }
+        None
     }
 
     /// iPod_Control/Music/Fxx/XXXX.ext の空き名を決める

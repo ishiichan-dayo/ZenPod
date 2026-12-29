@@ -9,8 +9,7 @@ pub(crate) type DupKey = (String, String, String);
 
 pub(crate) fn dup_key(title: Option<&str>, artist: Option<&str>, album: Option<&str>) -> DupKey {
     let norm = |s: Option<&str>| s.unwrap_or("").trim().to_lowercase();
-    let title = title.map(crate::media::title_match_key);
-    (norm(title.as_deref()), norm(artist), norm(album))
+    (norm(title), norm(artist), norm(album))
 }
 
 /// 重複判定の番号 (ディスク番号, トラック番号)。どちらにもあって違えば別の曲 (シングル版とアルバム版はタグが同じで番号だけ違うことがある。
@@ -46,7 +45,7 @@ pub struct AddOptions {
     pub flac_as_is: bool,
     /// アルバムアーティストのタグをアーティストのタグに変換して送る (`media::convert_album_artist`。
     /// iPod OS だけ。Rockbox はアルバムアーティストをそのまま扱えるので変換しない)。
-    /// 元のアーティストが違うときは曲名に (feat. ...) として残す。コンピレーションの曲は変換しない。
+    /// 元のアーティストが違うときは曲名に (feat. ...) として残す。コンピレーション・ポッドキャスト・オーディオブックは変換しない。
     /// タグを書き換えるのは iPod に置くコピーだけで、PC の元のファイルは変えない
     pub album_artist_to_artist: bool,
 }

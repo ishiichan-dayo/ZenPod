@@ -87,7 +87,7 @@ pub struct TransferOptions {
     #[serde(default)]
     pub custom_converts: Vec<CustomConvert>,
     /// アルバムアーティストのタグをアーティストのタグに変換して送る (`AddOptions::album_artist_to_artist`。iPod OS だけ。
-    /// コンピレーションの曲は変換しない)
+    /// コンピレーション・ポッドキャスト・オーディオブックは変換しない)
     #[serde(default)]
     pub album_artist_to_artist: bool,
 }
@@ -260,7 +260,7 @@ impl Transfer {
                         let res = if let Some(Decision::Skip { .. }) = decision {
                             // 変換は待たない。プレイリストへの転送なら、曲ごとに一致した iPod の曲だけを足す
                             ahead.discard(i);
-                            let dup = playlist.and_then(|_| session.try_write(|lib| lib.duplicate_id_with(f, &opts)).flatten());
+                            let dup = playlist.and_then(|_| session.try_write(|lib| lib.duplicate_id(f)).flatten());
                             Ok(AddOutcome::Duplicate { title: String::new(), id: dup.map(|d| d.to_string()).unwrap_or_default() })
                         } else {
                             // 変換しておいたものがあれば使う (無ければ今までどおり書き込むときに変換する)

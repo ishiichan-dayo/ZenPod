@@ -445,10 +445,9 @@ impl Ipod {
         self.add_file_preconverted(src, ffmpeg, opts, None)
     }
 
-    /// 同じ曲 (iPod にあれば (dbid, 曲名))。重複を調べない設定なら None。
-    /// `alt_key` は変換前のタグの鍵 (アルバムアーティストをアーティストに変換する前のファイルが iPod にあるとき)
-    fn duplicate_for(&mut self, info: &media::MediaInfo, opts: &AddOptions, alt_key: Option<DupKey>) -> Option<(u64, String)> {
-        if opts.skip_duplicates || opts.replace_duplicates { self.find_duplicate(info, alt_key) } else { None }
+    /// 同じ曲 (iPod にあれば (dbid, 曲名))。重複を調べない設定なら None
+    fn duplicate_for(&mut self, info: &media::MediaInfo, opts: &AddOptions) -> Option<(u64, String)> {
+        if opts.skip_duplicates || opts.replace_duplicates { self.find_duplicate(info) } else { None }
     }
 
     /// 変換先 (「変換して転送」なら、選んだ形式にする曲も)。変換しないなら None
@@ -464,17 +463,8 @@ impl Ipod {
 
     /// iPod にある同じ曲の ID (重複の判定は転送と同じ)。アルバム単位でスキップした曲をプレイリストに足すときに使う
     pub fn duplicate_id(&mut self, src: &Path) -> Option<u64> {
-        self.duplicate_id_with(src, &AddOptions { skip_duplicates: true, ..Default::default() })
-    }
-
-    /// `duplicate_id` と同じ。転送の設定 (`opts`) も重複の判定に使う (アルバムアーティストをアーティストに変換するとき)
-    pub fn duplicate_id_with(&mut self, src: &Path, opts: &AddOptions) -> Option<u64> {
-        let mut info = media::read_info(src).ok()?;
-        let alt = dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref());
-        if opts.album_artist_to_artist {
-            media::album_artist_to_artist(&mut info);
-        }
-        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..opts.clone() }, Some(alt)).map(|(id, _)| id)
+        let info = media::read_info(src).ok()?;
+        self.duplicate_for(&info, &AddOptions { skip_duplicates: true, ..Default::default() }).map(|(id, _)| id)
     }
 
     /// FLAC を変換せずに送るか (`AddOptions::flac_as_is`)。iTunesDB だけの機種 (shuffle・nano 5G 以降を除く) の `.flac`
@@ -490,12 +480,8 @@ impl Ipod {
     /// 転送の前に変換しておけるか (`media::preconvert`)。重複で送らない曲・変換の要らない曲は None
     pub fn conversion_plan(&mut self, src: &Path, opts: &AddOptions) -> Result<Option<preconvert::ConversionPlan>> {
         let fmt = self.format_for(src, opts)?;
-        let mut info = media::read_info(src)?;
-        let alt = dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref());
-        if opts.album_artist_to_artist {
-            media::album_artist_to_artist(&mut info);
-        }
-        if self.duplicate_for(&info, opts, Some(alt)).is_some() && !opts.replace_duplicates {
+        let info = media::read_info(src)?;
+        if self.duplicate_for(&info, opts).is_some() && !opts.replace_duplicates {
             return Ok(None);
         }
         Ok(self
@@ -514,20 +500,20 @@ impl Ipod {
         self.check_writable()?;
         let fmt = self.format_for(src, opts)?;
         let mut info = media::read_info(src)?;
-        let alt = dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref());
-        let conversion = if opts.album_artist_to_artist {
-            media::convert_album_artist(&mut info)
-        } else {
-            Default::default()
-        };
-
-        let dup = self.duplicate_for(&info, opts, Some(alt));
+        // 重複は変換する前のタグで調べる (変換した形の曲も見つかる)
+        let dup = self.duplicate_for(&info, opts);
         if let Some((dbid, title)) = &dup
             && !opts.replace_duplicates
         {
             return Ok(AddOutcome::Duplicate { title: title.clone(), id: dbid.to_string() });
         }
         let replace = dup.map(|(dbid, _)| dbid);
+        // ポッドキャストは回の題名で照合するので変えない。オーディオブックの朗読者も feat ではない
+        let conversion = if opts.album_artist_to_artist && media::detect_kind(src, &info) == MediaKind::Music {
+            media::convert_album_artist(&mut info)
+        } else {
+            Default::default()
+        };
 
         // 変換が必要なら一時ファイルへ (「変換して転送」なら、選んだ形式にする曲も)
         let target = self.conversion_target(fmt, &info, opts);
@@ -764,8 +750,8 @@ impl Ipod {
     }
 
     /// 同じ曲 (曲名・アーティスト・アルバム・ディスク/トラック番号が同じで長さの差が 2 秒未満) の (dbid, 曲名)。
-    /// 変換後のタグの鍵で見つからなければ、変換前のタグの鍵 (`alt_key`) でも調べる
-    fn find_duplicate(&mut self, info: &media::MediaInfo, alt_key: Option<DupKey>) -> Option<(u64, String)> {
+    /// アルバムアーティストをアーティストに変換して送った曲も、設定に関わらず同じ曲とみる (画面の「iPod」の列と同じ)
+    fn find_duplicate(&mut self, info: &media::MediaInfo) -> Option<(u64, String)> {
         let tracks = &self.db.tracks;
         let idx = self.dup_index.get_or_insert_with(|| {
             let mut m: HashMap<DupKey, Vec<DupEntry>> = HashMap::new();
@@ -777,8 +763,10 @@ impl Ipod {
             m
         });
         let mut keys = vec![dup_key(info.title.as_deref(), info.artist.as_deref(), info.album.as_deref())];
-        if let Some(k) = alt_key && !keys.contains(&k) {
-            keys.push(k);
+        if let Some(c) = info.album_artist.as_deref().and_then(|aa| {
+            media::converted_tags(info.title.as_deref().unwrap_or(""), info.artist.as_deref().unwrap_or(""), aa)
+        }) {
+            keys.push(dup_key(Some(&c.title), Some(&c.artist), info.album.as_deref()));
         }
         for key in keys {
             let Some(found) = idx.get(&key) else { continue };

@@ -479,7 +479,6 @@ pub fn seed_tracks(root: &Path) -> HashMap<String, (i32, PcTrack)> {
                 artist: text(e, ARTIST),
                 album: text(e, ALBUM),
                 album_artist: text(e, ALBUMARTIST),
-                compilation: false,
                 genre: text(e, GENRE),
                 composer: text(e, COMPOSER),
                 comment: text(e, COMMENT),

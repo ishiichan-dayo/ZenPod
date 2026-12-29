@@ -2,7 +2,6 @@
 
 import { state } from "./state";
 import type { MediaKind, Playlist, Snapshot, Track } from "../domain/types";
-import { convertAlbumArtistTags, titleMatchKey } from "../domain/album-artist";
 import { getStored } from "../infra/prefs";
 
 /** サイドバーのライブラリの、分類ごとの表示 (iPod の曲のうちその分類のもの)。"library" は「すべて」(全曲) */
@@ -96,12 +95,10 @@ let onIpodCache: { snap: Snapshot | null; fn: (t: Track) => boolean } | null = n
 export function onIpodIndex(): (t: Track) => boolean {
   if (onIpodCache?.snap === state.snap) return onIpodCache.fn;
   const norm = (x: string) => x.trim().toLowerCase();
-  const keyOf = (title: string, artist: string, album: string) =>
-    `${norm(titleMatchKey(title))}\u0000${norm(artist)}\u0000${norm(album)}`;
-  const key = (t: Track) => keyOf(t.title, t.artist, t.album);
+  const key = (title: string, artist: string, album: string) => `${norm(title)}\u0000${norm(artist)}\u0000${norm(album)}`;
   const byKey = new Map<string, Track[]>();
   for (const t of state.snap?.tracks ?? []) {
-    const k = key(t);
+    const k = key(t.title, t.artist, t.album);
     const list = byKey.get(k);
     if (list) list.push(t);
     else byKey.set(k, [t]);
@@ -113,18 +110,12 @@ export function onIpodIndex(): (t: Track) => boolean {
   const fn = (t: Track) => {
     let v = memo.get(t);
     if (v === undefined) {
-      // 元のタグの曲と、アルバムアーティストをアーティストに変換した後のタグの曲のどちらが iPod にあっても「On iPod」にする
-      const keys = [key(t)];
-      const converted = convertAlbumArtistTags(t.title, t.artist, t.albumArtist, t.compilation);
-      if (converted) {
-        const k = keyOf(converted.title, converted.artist, t.album);
-        if (!keys.includes(k)) keys.push(k);
-      }
-      v = keys.some((k) =>
+      const has = (k: string) =>
         (byKey.get(k) ?? []).some(
           (x) => Math.abs(x.durationMs - t.durationMs) < 2000 && sameNr(x.discNr, t.discNr) && sameNr(x.trackNr, t.trackNr),
-        ),
-      );
+        );
+      // アルバムアーティストをアーティストに変換して送った曲も同じ曲とみる
+      v = has(key(t.title, t.artist, t.album)) || (!!t.converted && has(key(t.converted.title, t.converted.artist, t.album)));
       memo.set(t, v);
     }
     return v;

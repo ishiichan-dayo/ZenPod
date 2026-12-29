@@ -27,9 +27,6 @@ pub struct PcTrack {
     pub artist: String,
     pub album: String,
     pub album_artist: String,
-    /// コンピレーションの曲か (「コンピレーション」のタグ)。アルバムアーティストの変換で使う
-    #[serde(default)]
-    pub compilation: bool,
     pub genre: String,
     /// 以前のキャッシュには無いので既定値で読む
     #[serde(default)]
@@ -93,8 +90,7 @@ struct CacheEntry {
 }
 
 // 4: タグが複数あるファイルは空の項目をほかのタグから補う。読めなかった曲を覚えていたかもしれないので読み直す
-// 5: コンピレーションの印を追加
-const CACHE_VER: u32 = 5;
+const CACHE_VER: u32 = 4;
 
 /// 覚えた曲の版。M4B だけは、題名に章の名前を使っていた版の分を読み直す (ほかの曲まで全部読み直さない)
 fn cache_ver(name: &str) -> u32 {
@@ -270,7 +266,6 @@ fn read_track_checked(path: &Path, size: u64, release: bool) -> (PcTrack, bool) 
         artist: s(info.artist),
         album: s(info.album),
         album_artist: s(info.album_artist),
-        compilation: info.compilation,
         genre: s(info.genre),
         composer: s(info.composer),
         duration_ms: info.duration_ms,

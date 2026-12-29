@@ -17,8 +17,7 @@ pub mod photo;
 pub mod structure;
 pub mod video;
 
-pub use album_artist::{AlbumArtistConversion, album_artist_to_artist, convert_album_artist, write_album_artist_as_artist};
-pub(crate) use album_artist::title_match_key;
+pub use album_artist::{AlbumArtistConversion, ConvertedTags, convert_album_artist, converted_tags, write_album_artist_as_artist};
 
 use crate::t;
 use std::fs::File;

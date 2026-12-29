@@ -10,7 +10,7 @@ use super::{MediaInfo, write_tags};
 use crate::domain::track::TagEdit;
 use crate::error::Result;
 
-/// `album_artist_to_artist` の結果
+/// `convert_album_artist` の結果
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AlbumArtistConversion {
     /// アルバムアーティストがあったので、アーティストに移した
@@ -37,33 +37,42 @@ pub fn convert_album_artist(info: &mut MediaInfo) -> AlbumArtistConversion {
     let Some(aa) = info.album_artist.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
         return AlbumArtistConversion::default();
     };
-    let original_artist = info.artist.take().unwrap_or_default();
-    info.artist = Some(aa.clone());
+    let title = info.title.clone().unwrap_or_default();
+    let title_changed = match converted_tags(&title, info.artist.as_deref().unwrap_or(""), &aa) {
+        Some(c) if c.title != title => {
+            info.title = Some(c.title);
+            info.title_tagged = true;
+            true
+        }
+        _ => false,
+    };
+    info.artist = Some(aa);
     // 読みもアルバムアーティストのものを移す (元のアーティストの読みは合わなくなる)
     info.sort_artist = info.sort_album_artist.take();
-    info.sort_album_artist = None;
-
-    let parsed = parse_artist(&original_artist, &aa);
-    let mut new_feats = Vec::new();
-    for token in parsed.base.into_iter().chain(parsed.feat) {
-        add_token_unique(&mut new_feats, token, Some(&aa));
-    }
-    let mut title_changed = false;
-    if !new_feats.is_empty() {
-        let title = info.title.clone().unwrap_or_default();
-        let (new_title, changed) = merge_title_feats(&title, new_feats);
-        if changed && new_title != title {
-            info.title = Some(new_title);
-            info.title_tagged = true;
-            title_changed = true;
-        }
-    }
     AlbumArtistConversion { converted: true, title_changed }
 }
 
-/// `convert_album_artist` の結果だけを返す
-pub fn album_artist_to_artist(info: &mut MediaInfo) -> bool {
-    convert_album_artist(info).converted
+/// 変換した後の曲名とアーティスト
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ConvertedTags {
+    pub title: String,
+    pub artist: String,
+}
+
+/// 変換すると曲名かアーティストが変わる曲の、変換した後の値 (変わらなければ None)。
+/// 曲名が無い曲は曲名を付けない
+pub fn converted_tags(title: &str, artist: &str, album_artist: &str) -> Option<ConvertedTags> {
+    let aa = album_artist.trim();
+    if aa.is_empty() || aa == artist {
+        return None;
+    }
+    let parsed = parse_artist(artist, aa);
+    let mut feats = Vec::new();
+    for token in parsed.base.into_iter().chain(parsed.feat) {
+        add_token_unique(&mut feats, token, Some(aa));
+    }
+    let title = if feats.is_empty() || title.trim().is_empty() { title.to_string() } else { merge_title_feats(title, feats) };
+    Some(ConvertedTags { title, artist: aa.to_string() })
 }
 
 /// ファイルのタグを `convert_album_artist` の結果に合わせる (iPod に入れるコピーに書く)。
@@ -82,24 +91,13 @@ pub fn write_album_artist_as_artist(path: &Path, info: &MediaInfo, title_changed
     )
 }
 
-/// 曲名の照合用の形。feat の区切り (「feat. A & B」と「feat. A, B」など) と括弧の違いをそろえる
-/// (「On iPod」と重複の判定で、区切りの書き方が違うだけの同じ曲を同じと見る)
-pub(crate) fn title_match_key(title: &str) -> String {
-    let (main, feats) = parse_title_feat(title);
-    if feats.is_empty() {
-        title.to_string()
-    } else {
-        format!("{} (feat. {})", main, feats.join(", "))
-    }
-}
-
 /// 曲名の末尾の feat を切り分ける: (feat を除いた曲名, feat のアーティストの一覧)。無ければ曲名はそのまま
 fn parse_title_feat(title: &str) -> (String, Vec<String>) {
     let mut pos = 0;
     let mut first = true;
     let mut main = title.to_string();
     let mut chunks = Vec::new();
-    while let Some((start, end)) = find_feat_marker(title, pos, WeakMode::Brackets) {
+    while let Some((start, end)) = find_feat_marker(title, pos) {
         if first {
             main = clean_base(&title[..start]);
             first = false;
@@ -125,7 +123,7 @@ fn parse_artist(artist: &str, aa: &str) -> ParsedArtist {
     let mut feat_chunks = Vec::new();
     let mut pos = 0;
     let mut first = true;
-    while let Some((start, end)) = find_feat_marker(&rest, pos, WeakMode::Any) {
+    while let Some((start, end)) = find_feat_marker(&rest, pos) {
         if first {
             base_chunks.push(clean_base(&rest[..start]));
             first = false;
@@ -163,10 +161,9 @@ struct ParsedArtist {
 }
 
 /// 曲名に feat を足す。既にある feat の区切り・括弧・大文字小文字は変えず、足りない名前だけを後ろに足す
-fn merge_title_feats(title: &str, new_feats: Vec<ArtistToken>) -> (String, bool) {
-    let Some((_, marker_end)) = find_feat_marker(title, 0, WeakMode::Brackets) else {
-        let out = format!("{} (feat. {})", title, join_tokens(&new_feats));
-        return (out.clone(), out != title);
+fn merge_title_feats(title: &str, new_feats: Vec<ArtistToken>) -> String {
+    let Some((_, marker_end)) = find_feat_marker(title, 0) else {
+        return format!("{} (feat. {})", title, join_tokens(&new_feats));
     };
     let existing: Vec<String> = parse_title_feat(title).1.iter().map(|n| clean_name(n).to_lowercase()).collect();
     let mut additions: Vec<ArtistToken> = Vec::new();
@@ -178,7 +175,7 @@ fn merge_title_feats(title: &str, new_feats: Vec<ArtistToken>) -> (String, bool)
         add_token_unique(&mut additions, token, None);
     }
     if additions.is_empty() {
-        return (title.to_string(), false);
+        return title.to_string();
     }
     // feat の後ろの閉じ括弧があればその手前、無ければ曲名の末尾に足す
     let mut insert = title.len();
@@ -190,8 +187,7 @@ fn merge_title_feats(title: &str, new_feats: Vec<ArtistToken>) -> (String, bool)
     }
     let prefix = title[..insert].trim_end();
     let suffix = &title[insert..];
-    let out = format!("{prefix}, {}{suffix}", join_tokens(&additions));
-    (out.clone(), out != title)
+    format!("{prefix}, {}{suffix}", join_tokens(&additions))
 }
 
 fn join_tokens(tokens: &[ArtistToken]) -> String {
@@ -221,6 +217,24 @@ fn strip_album_artist(artist: &str, aa: &str) -> String {
     let mut i = 0;
     while i < artist.len() {
         if let Some(end) = match_album_artist(artist, i, aa) {
+            // 「Guest with Album Artist」: 名前の直前の with なども一緒に消す
+            if let Some(start) = trailing_weak_marker(&out) {
+                out.truncate(start);
+                i = end;
+                continue;
+            }
+            // 「Album Artist with Guest」: 名前の直後の with などは区切りとみる
+            let gap = artist[end..].len() - artist[end..].trim_start().len();
+            if matches_any_marker(artist, end + gap, STRONG_FEAT_MARKERS).is_none()
+                && let Some(after) = matches_any_marker(artist, end + gap, WEAK_FEAT_MARKERS)
+            {
+                pop_trailing_separator(&mut out);
+                if !out.trim().is_empty() {
+                    out.push(',');
+                }
+                i = after;
+                continue;
+            }
             // 前に区切りがあれば、そちらを 1 つ消して後ろの区切りを残す
             // (例: 「Guest One, Album Artist & Guest Two」→「Guest One & Guest Two」)
             let trimmed = out.trim_end();
@@ -264,7 +278,8 @@ fn strip_album_artist(artist: &str, aa: &str) -> String {
 
 fn match_album_artist(s: &str, at: usize, aa: &str) -> Option<usize> {
     let end = at + aa.len();
-    if end > s.len() || s.get(at..end)?.to_lowercase() != aa.to_lowercase() {
+    let same = |a: &str, b: &str| a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase));
+    if !same(s.get(at..end)?, aa) {
         return None;
     }
     let left = s[..at].trim_end();
@@ -328,7 +343,8 @@ const STRONG_FEAT_MARKERS: &[&str] = &[
     "avec",
 ];
 
-/// 短い前置詞など、曲名の中では普通の単語にもなるもの。曲名では括弧の中だけ拾う
+/// 短い前置詞など、名前や曲名の中では普通の単語にもなるもの (With Confidence・Com Truise など)。
+/// 括弧の中と、アーティストのタグでアルバムアーティストの名前と隣り合うときだけ拾う
 const WEAK_FEAT_MARKERS: &[&str] = &["with", "con", "com", "mit", "med", "met"];
 
 fn word_separator_end(s: &str, at: usize) -> Option<usize> {
@@ -477,11 +493,6 @@ fn ends_with_feat_marker(s: &str) -> bool {
     })
 }
 
-enum WeakMode {
-    Brackets,
-    Any,
-}
-
 fn inside_brackets(s: &str, at: usize) -> bool {
     let mut depth = 0i32;
     for ch in s[..at].chars() {
@@ -494,26 +505,36 @@ fn inside_brackets(s: &str, at: usize) -> bool {
     depth > 0
 }
 
-fn find_feat_marker(s: &str, from: usize, weak: WeakMode) -> Option<(usize, usize)> {
-    for (i, _) in s.char_indices() {
-        if i < from {
+fn find_feat_marker(s: &str, from: usize) -> Option<(usize, usize)> {
+    let mut prev = None;
+    for (i, c) in s.char_indices() {
+        // 英字の印は単語の先頭だけ。記号で始まる印は無い
+        let skip = i < from || (c.is_ascii() && (!c.is_ascii_alphanumeric() || prev.is_some_and(char::is_alphanumeric)));
+        prev = Some(c);
+        if skip {
             continue;
         }
         if let Some(end) = matches_any_marker(s, i, STRONG_FEAT_MARKERS) {
             return Some((i, end));
         }
-        let weak_ok = match weak {
-            WeakMode::Any => true,
-            WeakMode::Brackets => inside_brackets(s, i),
-        };
-        if weak_ok
-            && let Some(end) = matches_any_marker(s, i, WEAK_FEAT_MARKERS)
+        if let Some(end) = matches_any_marker(s, i, WEAK_FEAT_MARKERS)
+            && inside_brackets(s, i)
         {
             return Some((i, end));
         }
     }
     None
 }
+
+/// `s` の終わりが with などの語なら、その始まり
+fn trailing_weak_marker(s: &str) -> Option<usize> {
+    let t = s.trim_end();
+    WEAK_FEAT_MARKERS.iter().find_map(|m| {
+        let start = t.len().checked_sub(m.len())?;
+        (t.get(start..)?.eq_ignore_ascii_case(m) && marker_before_ok(t, start, m)).then_some(start)
+    })
+}
+
 fn clean_base(s: &str) -> String {
     let mut t = s.trim();
     while let Some(rest) = t.strip_suffix(&['(', '[', '（', '［'][..]) {

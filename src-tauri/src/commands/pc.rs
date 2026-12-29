@@ -3,11 +3,10 @@
 use ipod_core::domain::photo::PhotoLibrary;
 use ipod_core::domain::track::{TagEdit, TrackView};
 use ipod_core::domain::video::VideoView;
-use ipod_core::pc::folder::PcTrack;
 use ipod_core::online::tagsearch::{Assignments, Naming, TagDiff};
 use ipod_core::t;
 use tauri::{AppHandle, State, Window};
-use zenpod_app::application::pc_library::{PcRename, PcTagEdit};
+use zenpod_app::application::pc_library::{PcRename, PcTagEdit, PcTrackView};
 
 use super::{blocking, pick_folder, zen, CmdResult};
 use crate::state::AppState;
@@ -38,14 +37,14 @@ pub fn reorder_pc_folders(state: State<AppState>, folders: Vec<String>) -> CmdRe
 
 /// 登録フォルダの前回の一覧 (フォルダをたどらずにすぐ返す。続けて `scan_music_folder` で読み直す)
 #[tauri::command]
-pub async fn cached_music_folder(app: AppHandle, path: String) -> CmdResult<Vec<PcTrack>> {
+pub async fn cached_music_folder(app: AppHandle, path: String) -> CmdResult<Vec<PcTrackView>> {
     let zen = zen(&app);
     Ok(blocking(move || zen.pc.cached(&path)).await??)
 }
 
 /// 登録フォルダ (サブフォルダ含む) の曲を読み取る。前回から変わっていないファイルはキャッシュを使う
 #[tauri::command]
-pub async fn scan_music_folder(app: AppHandle, path: String) -> CmdResult<Vec<PcTrack>> {
+pub async fn scan_music_folder(app: AppHandle, path: String) -> CmdResult<Vec<PcTrackView>> {
     let zen = zen(&app);
     Ok(blocking(move || zen.pc.scan(&path)).await??)
 }

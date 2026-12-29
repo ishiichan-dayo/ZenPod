@@ -568,6 +568,48 @@ fn screen_opens_only_connected_ipods_and_picked_folders() {
 }
 
 #[test]
+fn changes_in_a_scanned_pc_folder_are_reported() {
+    let w = World::new();
+    let music = w.dir.path().join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let folder = w.zen.prefs.add_pc_folder(&music).unwrap();
+    w.zen.pc.scan(&folder).unwrap();
+    let count = || w.events.names().iter().filter(|n| **n == "pc-folder-changed").count();
+    std::fs::write(music.join("a.mp3"), "x").unwrap();
+    let started = std::time::Instant::now();
+    while count() == 0 {
+        assert!(started.elapsed().as_secs() < 10);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(w.zen.pc.scan(&folder).unwrap().len(), 1);
+    // 読み込みそのものは変化として知らせない (知らせると読み直しが止まらない)
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert_eq!(count(), 1);
+}
+
+#[test]
+fn ipod_is_identified_by_guid_not_by_place() {
+    let w = World::new();
+    let root = w.empty_ipod();
+    assert!(w.zen.devices.identify_requested(&root).is_err());
+    w.zen.devices.allow_folder(root.clone());
+    let dev = root.join("iPod_Control/Device");
+    std::fs::create_dir_all(&dev).unwrap();
+    let id = |guid: &str| {
+        std::fs::write(dev.join("SysInfo"), format!("FirewireGuid: {guid}\n")).unwrap();
+        w.zen.devices.identify_requested(&root).unwrap()
+    };
+    let first = id("0x000A270015A6C43B");
+    assert_eq!(first.id, "000a270015a6c43b");
+    assert!(!first.has_rockbox);
+    // 同じ場所に別の iPod をつないだら、別のものとして扱う
+    std::fs::create_dir_all(root.join(".rockbox")).unwrap();
+    let second = id("0x000A270015A6C43C");
+    assert_ne!(second.id, first.id);
+    assert!(second.has_rockbox);
+}
+
+#[test]
 fn ffmpeg_is_chosen_only_after_checking() {
     let w = World::new();
     let bin = w.dir.path().join("bin");

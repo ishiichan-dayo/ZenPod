@@ -51,6 +51,7 @@ pub fn run() {
             update::install_early_update,
             devices::pick_device_folder,
             devices::open_device,
+            devices::identify_device,
             devices::close_device,
             devices::snapshot,
             devices::device_present,

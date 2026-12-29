@@ -4,3 +4,4 @@ pub mod folder;
 pub mod itunesxml;
 pub mod netfs;
 pub mod visual;
+pub mod watch;

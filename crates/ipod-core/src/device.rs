@@ -57,6 +57,9 @@ pub struct DeviceInfo {
     pub shuffle: Option<SdFormat>,
     /// nano 5G 以降: 縮めた iTunesCDB と SQLite のデータベース (iTunes Library.itlp) で持つ
     pub sqlite_db: bool,
+    /// SQLite のデータベースの版を分けるため (nano 6G か)
+    #[serde(skip)]
+    pub generation_is_nano6: bool,
     pub total_bytes: u64,
     pub free_bytes: u64,
 }
@@ -239,6 +242,34 @@ fn ms_since(t: std::time::Instant) -> u64 {
     t.elapsed().as_millis() as u64
 }
 
+/// iPod 本体に書かれた FireWire GUID (SysInfoExtended → SysInfo の順)
+fn sysinfo_firewire_id(sysinfo: &str, sysinfo_ext: &str) -> Option<(String, FirewireSource)> {
+    let valid = |s: Option<String>| s.filter(|s| parse_firewire_id(s).is_some());
+    valid(plist_string(sysinfo_ext, "FireWireGUID"))
+        .map(|s| (s, FirewireSource::SysInfoExtended))
+        .or_else(|| valid(sysinfo_value(sysinfo, "FirewireGuid")).map(|s| (s, FirewireSource::SysInfo)))
+}
+
+/// iPod を見分ける名前。FireWire GUID、取れなければ容量 (ドライブ文字は別の iPod にも使われるので使わない)
+pub fn stable_id(firewire_id: Option<&str>, total_bytes: u64) -> String {
+    match firewire_id {
+        Some(g) => g.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase(),
+        None => format!("size-{total_bytes}"),
+    }
+}
+
+/// 開く前に `stable_id` だけを調べる。USB と容量の問い合わせは時間がかかることがあるので、要るときだけ
+pub fn probe_stable_id(root: &Path) -> String {
+    let dev = root.join("iPod_Control").join("Device");
+    let read = |name: &str| fs::read_to_string(dev.join(name)).unwrap_or_default();
+    let guid = sysinfo_firewire_id(&read("SysInfo"), &read("SysInfoExtended"))
+        .map(|(s, _)| s)
+        .or_else(|| find_usb_ipod().and_then(|u| u.1))
+        .map(|s| normalize_hex(&s));
+    let total = if guid.is_some() { 0 } else { fs4::total_space(root).unwrap_or(0) };
+    stable_id(guid.as_deref(), total)
+}
+
 /// マウント位置から機種情報を集める
 pub fn probe(root: &Path, existing_db_scheme: Option<u16>) -> DeviceInfo {
     probe_timed(root, existing_db_scheme, &mut OpenTimes::default())
@@ -259,11 +290,8 @@ pub fn probe_timed(root: &Path, existing_db_scheme: Option<u16>, times: &mut Ope
     let usb = find_usb_ipod();
     times.usb_ms = ms_since(usb_started);
 
-    let valid = |s: Option<String>| s.filter(|s| parse_firewire_id(s).is_some());
-    let (firewire_id, firewire_id_source) = valid(plist_string(&sysinfo_ext, "FireWireGUID"))
-        .map(|s| (s, FirewireSource::SysInfoExtended))
-        .or_else(|| valid(sysinfo_value(&sysinfo, "FirewireGuid")).map(|s| (s, FirewireSource::SysInfo)))
-        .or_else(|| valid(usb.as_ref().and_then(|u| u.1.clone())).map(|s| (s, FirewireSource::Usb)))
+    let (firewire_id, firewire_id_source) = sysinfo_firewire_id(&sysinfo, &sysinfo_ext)
+        .or_else(|| usb.as_ref().and_then(|u| u.1.clone()).map(|s| (s, FirewireSource::Usb)))
         .map(|(s, src)| (Some(normalize_hex(&s)), Some(src)))
         .unwrap_or((None, None));
 
@@ -323,6 +351,7 @@ pub fn probe_timed(root: &Path, existing_db_scheme: Option<u16>, times: &mut Ope
         music_dirs,
         shuffle,
         sqlite_db,
+        generation_is_nano6: matches!(m.generation, Some(Gen::Nano6)),
         total_bytes,
         free_bytes,
     }

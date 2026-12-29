@@ -109,6 +109,13 @@ export interface DeviceEntry {
   label: string;
 }
 
+/** 開く前に iPod を見分ける情報 (identify_device) */
+export interface DeviceIdentity {
+  /** FireWire GUID、取れなければ "size-容量" */
+  id: string;
+  hasRockbox: boolean;
+}
+
 export interface Progress {
   /** 転送し始めた曲のジャケット (data URL)。"working" のときだけ */
   art?: string | null;

@@ -6,7 +6,7 @@ import { analyticsOpen, analyticsSeen, analyticsUsbNoDrive } from "../app/analyt
 import { isPcView, isRockbox, writable } from "../app/selectors";
 import { $, state } from "../app/state";
 import { rankCache } from "../domain/track-order";
-import type { DeviceEntry, DeviceInfo, LibMode, Snapshot, Track } from "../domain/types";
+import type { DeviceEntry, DeviceIdentity, DeviceInfo, LibMode, Snapshot, Track } from "../domain/types";
 import { getStored, setStored } from "../infra/prefs";
 import { artCache } from "./artwork-cells";
 import { esc } from "./dom";
@@ -18,25 +18,31 @@ import { offerPodcastSync } from "./podcast-sync";
 import { applySnapshot, renderAll } from "./render";
 import { applyRockboxLayout } from "./rockbox-layout";
 
-/** iPod ごとに選んだモード (場所 → モード)。選んでいなければ、Rockbox が入っていれば Rockbox で開く */
-function storedMode(root: string): LibMode | null {
+/** iPod ごとに選んだモード (DeviceIdentity の id → モード) */
+function storedModes(): Record<string, string> {
   try {
-    const v = (JSON.parse(getStored("libModes") ?? "{}") as Record<string, string>)[root];
-    return v === "ipod" || v === "rockbox" ? v : null;
+    return JSON.parse(getStored("deviceModes") ?? "{}") as Record<string, string>;
   } catch {
-    return null;
+    return {}; // 壊れていたら作り直す
   }
 }
 
-function setStoredMode(root: string, mode: LibMode) {
-  let map: Record<string, string> = {};
-  try {
-    map = JSON.parse(getStored("libModes") ?? "{}");
-  } catch {
-    /* 壊れていたら作り直す */
-  }
-  map[root] = mode;
-  setStored("libModes", JSON.stringify(map));
+function identify(root: string): Promise<DeviceIdentity | null> {
+  return invoke<DeviceIdentity>("identify_device", { root }).catch(() => null);
+}
+
+/** 前に選んだモード。選んでいなければ null (Rockbox が入っていれば Rockbox で開く)。Rockbox が消えていれば選択は使わない */
+async function storedMode(root: string): Promise<LibMode | null> {
+  // 以前はドライブ文字で覚えていて、別の iPod にも効いてしまっていた
+  if (getStored("libModes") !== null) setStored("libModes", null);
+  const d = await identify(root);
+  const v = d && storedModes()[d.id];
+  return v === "ipod" || (v === "rockbox" && d?.hasRockbox) ? v : null;
+}
+
+async function setStoredMode(root: string, mode: LibMode) {
+  const d = await identify(root);
+  if (d) setStored("deviceModes", JSON.stringify({ ...storedModes(), [d.id]: mode }));
 }
 
 /** モードを切り替えて iPod を開き直す */
@@ -48,8 +54,8 @@ export async function switchMode(mode: LibMode) {
     renderHeader();
     return;
   }
-  setStoredMode(s.device.root, mode);
   await openDevice(s.device.root, false, mode);
+  await setStoredMode(s.device.root, mode);
 }
 
 
@@ -257,12 +263,13 @@ let partialFrame = 0;
 /** mode を省くと、前に選んだモード (無ければ Rockbox が入っているかで決める) で開く */
 export async function openDevice(root: string, auto = false, mode?: LibMode) {
   state.opening = true;
-  state.openingMode = mode ?? storedMode(root);
+  state.openingMode = mode ?? null;
   state.openProgress = null;
   renderAll();
   try {
     const started = performance.now();
-    const s = await call<Snapshot>("open_device", { root, mode: mode ?? storedMode(root) });
+    state.openingMode ??= await storedMode(root);
+    const s = await call<Snapshot>("open_device", { root, mode: state.openingMode });
     if (s) analyticsOpen(s, performance.now() - started);
     if (s) analyticsSeen.opened = true;
     else analyticsSeen.failed = true;

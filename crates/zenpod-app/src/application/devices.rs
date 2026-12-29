@@ -23,6 +23,15 @@ pub struct DeviceEntry {
     pub label: String,
 }
 
+/// 開く前に、前に選んだモードを引くための情報
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceIdentity {
+    /// `device::stable_id`
+    pub id: String,
+    pub has_rockbox: bool,
+}
+
 pub struct Devices {
     session: Arc<LibrarySession>,
     dirs: Arc<dyn AppDirs>,
@@ -57,11 +66,22 @@ impl Devices {
     /// 画面から頼まれて開く。開いてよいのは、つながっている iPod (`scan` で見つかるもの) とダイアログで選んだフォルダだけ。
     /// 任意のフォルダを Rockbox モードで開くと、その中の曲を消したり名前を変えたりできてしまうため
     pub fn open_requested(&self, root: &Path, mode: Option<Mode>) -> AppResult<Snapshot> {
+        self.check_known(root)?;
+        self.open(root, mode)
+    }
+
+    /// 画面から頼まれて、開く前に iPod を見分ける。調べてよい場所は `open_requested` と同じ
+    pub fn identify_requested(&self, root: &Path) -> AppResult<DeviceIdentity> {
+        self.check_known(root)?;
+        Ok(DeviceIdentity { id: device::probe_stable_id(root), has_rockbox: ipod_core::rockbox::is_installed(root) })
+    }
+
+    fn check_known(&self, root: &Path) -> AppResult<()> {
         let known = self.picked.lock().unwrap().contains(root) || device::is_ipod_root(root);
         if !known {
             return Err(AppError::msg(t!("開けない場所です: {p}", p = root.display())));
         }
-        self.open(root, mode)
+        Ok(())
     }
 
     /// DB の読み込みに数秒かかることがあるので、画面と別のスレッドで呼ぶ。

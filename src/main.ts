@@ -21,7 +21,7 @@ import { pollDevices, watchUsbIpod } from "./ui/device";
 import { toast } from "./ui/feedback";
 import { bindFileDrop } from "./ui/file-drop";
 import { ONB_VERSION, showOnboarding } from "./ui/onboarding";
-import { loadPcFolders } from "./ui/pc";
+import { listenPcFolderChanges, loadPcFolders } from "./ui/pc";
 import { bindPlayer } from "./ui/player";
 import { bindPodcasts, refreshPodcasts, startPodcastsLoad } from "./ui/podcasts";
 import { applySnapshot } from "./ui/render";
@@ -60,6 +60,7 @@ async function main() {
   restoreWidth("--artist-w", "artistListWidth", ARTIST_MIN, ARTIST_MAX);
   restoreWidth("--photo-side-w", "photoSideWidth", ARTIST_MIN, ARTIST_MAX);
   state.pc.folders = loadPcFolders();
+  void listenPcFolderChanges();
   await loadAppVersion();
   void initMediaBase(); // 起動は待たせない (再生できるようになる前に返る)
   analyticsLaunch();

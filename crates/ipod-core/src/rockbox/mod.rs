@@ -2179,11 +2179,8 @@ enum CacheAt {
 /// iPod ごとのタグのキャッシュのファイル (`dir` の中)。iPod は FireWire GUID で見分け、取れなければ容量で見分ける。
 /// 曲は iPod の中の場所で覚えるので、ドライブ文字が変わっても使える
 pub fn cache_file(dir: &Path, info: &DeviceInfo) -> PathBuf {
-    let id: String = match &info.firewire_id {
-        Some(g) => g.chars().filter(|c| c.is_ascii_alphanumeric()).collect(),
-        None => format!("size-{}", info.total_bytes),
-    };
-    dir.join(format!("rockbox-tracks-{}.json", id.to_ascii_lowercase()))
+    let id = crate::device::stable_id(info.firewire_id.as_deref(), info.total_bytes);
+    dir.join(format!("rockbox-tracks-{id}.json"))
 }
 
 /// iPod を Rockbox モードで開くのがよさそうか (Rockbox が入っている)

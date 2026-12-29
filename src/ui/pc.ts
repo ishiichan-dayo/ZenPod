@@ -1,7 +1,7 @@
 // PC の音楽フォルダ (登録・読み込み・iPod への転送・右クリック)
 
 import { t as tr } from "../i18n";
-import { listen } from "../infra/tauri";
+import { invoke, listen } from "../infra/tauri";
 import { PC_PHOTO, PC_VIDEO, forgetPcMedia, isPcVisual, pcVisualFolder, pcVisualFolders, setPcMediaCount } from "../app/visual";
 import type { PcMediaCount } from "../app/visual";
 import { currentPcFolder, currentPcFolders, isPcAll, onIpodIndex, writable } from "../app/selectors";
@@ -73,17 +73,41 @@ export function pcScanPendingFor(folder: string): boolean {
   return pcScanPending.has(folder);
 }
 
-export function scanPcFolder(folder: string): Promise<void> {
+/** `quiet` は監視で変化に気づいたときの読み直し (読み込み中の表示を出さず、変わったときだけ描き直す) */
+export function scanPcFolder(folder: string, quiet = false): Promise<void> {
   if (pcScanPending.has(folder)) return pcScanQueue;
   pcScanPending.add(folder);
-  pcScanQueue = pcScanQueue.then(() => doScanPcFolder(folder)).finally(() => pcScanPending.delete(folder));
+  pcScanQueue = pcScanQueue
+    .then(() => doScanPcFolder(folder, quiet))
+    .finally(() => {
+      pcScanPending.delete(folder);
+      if (pcChanged.delete(folder)) void scanPcFolder(folder, true);
+    });
   return pcScanQueue;
+}
+
+/** 読んでいる間に中が変わったフォルダ (読み終わったらもう一度読む) */
+const pcChanged = new Set<string>();
+
+/** 開いたことのある登録フォルダの中が変わったら、裏で読み直す */
+export function listenPcFolderChanges() {
+  return listen<string>("pc-folder-changed", (ev) => {
+    const folder = ev.payload;
+    if (!state.pc.folders.includes(folder)) return;
+    if (pcScanPending.has(folder)) pcChanged.add(folder);
+    else void scanPcFolder(folder, true);
+  });
 }
 
 /** 登録フォルダの曲を一覧に入れる (同じ ID の曲は置き換える) */
 function setPcFolderTracks(folder: string, tracks: Track[]) {
   state.pc.tracks.set(folder, tracks);
-  for (const t of tracks) state.pc.byId.set(t.id, t);
+  for (const t of tracks) {
+    // ほかのソフトでジャケットを変えた曲 (画像の有無か大きさが変わった) は、覚えている小さい画像を捨てて読み直す
+    const old = state.pc.byId.get(t.id);
+    if (old && t.pcPath && (old.hasPicture !== t.hasPicture || old.size !== t.size)) pcArtCache.delete(t.pcPath);
+    state.pc.byId.set(t.id, t);
+  }
   rankCache.clear();
 }
 
@@ -103,46 +127,52 @@ function listenPcMedia() {
   return pcMediaListening;
 }
 
-async function doScanPcFolder(folder: string) {
+async function doScanPcFolder(folder: string, quiet: boolean) {
   await listenPcMedia();
-  state.pc.scanning = folder;
-  state.pc.progress = "";
+  if (!quiet) {
+    state.pc.scanning = folder;
+    state.pc.progress = "";
+  }
   // 前回の一覧をすぐ出す (NAS などで、フォルダをたどり直すのに時間がかかるので。配布リポジトリの Issue #16)。
   // 消えた・増えた・変わった曲は、続けて読み直した結果で置き換える
   if (!state.pc.tracks.has(folder)) {
     const cached = await call<PcTrack[]>("cached_music_folder", { path: folder });
     if (cached?.length && !state.pc.tracks.has(folder)) setPcFolderTracks(folder, cached.map(pcTrackToTrack));
   }
-  renderAll();
+  if (!quiet) renderAll();
   const unlisten = await listen<{ done: number; total: number }>("pc-scan-progress", (ev) => {
+    if (quiet) return;
     state.pc.progress = `${ev.payload.done.toLocaleString()} / ${ev.payload.total.toLocaleString()}`;
     if (currentPcFolders().includes(folder)) renderRows();
   });
   // 新しく読めた曲は、読み終わるのを待たずに少しずつ足す (初めて開く大きいフォルダでも、読めた分から見られるように)
+  let changed = !quiet;
   const unlistenTracks = await listen<{ folder: string; tracks: PcTrack[] }>("pc-scan-tracks", (ev) => {
     if (ev.payload.folder !== folder) return;
+    changed = true;
     const byId = new Map((state.pc.tracks.get(folder) ?? []).map((t) => [t.id, t]));
     for (const t of ev.payload.tracks.map(pcTrackToTrack)) byId.set(t.id, t);
     setPcFolderTracks(folder, [...byId.values()]);
     if (currentPcFolders().includes(folder)) renderAll();
   });
-  const list = await call<PcTrack[]>("scan_music_folder", { path: folder });
+  // 裏の読み直しの失敗 (ドライブを外したなど) は知らせず、今の一覧を残す
+  const list = quiet
+    ? await invoke<PcTrack[]>("scan_music_folder", { path: folder }).catch(() => null)
+    : await call<PcTrack[]>("scan_music_folder", { path: folder });
   unlisten();
   unlistenTracks();
-  state.pc.scanning = null;
-  if (list) {
+  if (!quiet) state.pc.scanning = null;
+  // 読んでいる間に登録を外していたら入れない
+  if (list && state.pc.folders.includes(folder)) {
     const tracks = list.map(pcTrackToTrack);
-    // ほかのソフトでジャケットを変えた曲 (画像の有無か大きさが変わった) は、覚えている小さい画像を捨てて読み直す
-    for (const t of tracks) {
-      const old = state.pc.byId.get(t.id);
-      if (old && t.pcPath && (old.hasPicture !== t.hasPicture || old.size !== t.size)) pcArtCache.delete(t.pcPath);
-    }
     // 消えた曲は ID からも外す (前回の一覧を先に出したときに入れたもの)
     const now = new Set(tracks.map((t) => t.id));
-    for (const t of state.pc.tracks.get(folder) ?? []) if (!now.has(t.id)) state.pc.byId.delete(t.id);
+    const before = state.pc.tracks.get(folder) ?? [];
+    for (const t of before) if (!now.has(t.id)) state.pc.byId.delete(t.id);
+    changed ||= before.length !== tracks.length || before.some((t) => !now.has(t.id));
     setPcFolderTracks(folder, tracks);
   }
-  renderAll();
+  if (changed) renderAll();
 }
 
 export async function addPcFolder() {

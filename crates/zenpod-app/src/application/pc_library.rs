@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use ipod_core::domain::track::TagEdit;
 use ipod_core::pc::folder::PcTrack;
+use ipod_core::pc::watch::FolderWatcher;
 use ipod_core::{media, t};
 use serde::Deserialize;
 
@@ -38,6 +39,7 @@ pub struct PcLibrary {
     online: Arc<dyn OnlineCatalog>,
     dirs: Arc<dyn AppDirs>,
     events: Arc<dyn EventSink>,
+    watcher: FolderWatcher,
 }
 
 impl PcLibrary {
@@ -49,7 +51,11 @@ impl PcLibrary {
         dirs: Arc<dyn AppDirs>,
         events: Arc<dyn EventSink>,
     ) -> Self {
-        PcLibrary { prefs, artwork, visual, online, dirs, events }
+        let sink = events.clone();
+        let watcher = FolderWatcher::new(dirs.cache_dir(), move |root| {
+            sink.emit(AppEvent::PcFolderChanged(root.to_string_lossy().into_owned()));
+        });
+        PcLibrary { prefs, artwork, visual, online, dirs, events, watcher }
     }
 
     /// 曲のタグのキャッシュの場所。v2: 作曲者を追加、v3: リリースの種類を追加 (古いキャッシュは使わず読み直す)
@@ -64,6 +70,13 @@ impl PcLibrary {
         Ok(())
     }
 
+    /// 登録を外す (監視もやめる)
+    pub fn remove_folder(&self, path: &str) -> AppResult<()> {
+        self.prefs.remove_pc_folder(path)?;
+        self.watcher.unwatch(Path::new(path));
+        Ok(())
+    }
+
     /// 前回読んだときの一覧 (フォルダをたどらない)。開いてすぐ出し、`scan` の結果で置き換える (配布リポジトリの Issue #16)
     pub fn cached(&self, path: &str) -> AppResult<Vec<PcTrack>> {
         self.check_registered(path)?;
@@ -72,9 +85,16 @@ impl PcLibrary {
 
     /// 登録フォルダ (サブフォルダ含む) の曲を読み取る。前回から変わっていないファイルはキャッシュを使う。
     /// 新しく読めた曲は、少しずつ (0.3 秒ごと) `PcScanTracks` で知らせる。
+    /// 読む前に監視を始めるので、このあとの変化は `PcFolderChanged` で分かる。
     /// 同じ走査で動画と写真の候補も集め、曲のタグを読む前に数を `PcMedia` で知らせる (配布リポジトリの Issue #34)
     pub fn scan(&self, path: &str) -> AppResult<Vec<PcTrack>> {
         self.check_registered(path)?;
+        if Path::new(path).is_dir() {
+            self.watcher.watch(Path::new(path));
+        } else {
+            // 外したドライブなど。戻ってきて読み直したときに監視し直す
+            self.watcher.unwatch(Path::new(path));
+        }
         let cache = self.cache_path();
         let batch = std::sync::Mutex::new((Vec::new(), std::time::Instant::now()));
         let flush = |force: bool| {

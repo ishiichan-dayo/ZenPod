@@ -15,6 +15,7 @@ imagesize = "0.15.0"
 lindera = { version = "6.0.0", features = ["embed-ipadic"] }
 lofty = "0.25.5"
 log = "0.4.34"
+notify = "9.0.1"
 nusb = "0.2.7"
 plist = "1.10.1"
 quick-xml = "0.42.0"

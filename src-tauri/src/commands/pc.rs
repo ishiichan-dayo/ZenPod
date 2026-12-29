@@ -27,7 +27,7 @@ pub async fn add_pc_folder(window: Window, state: State<'_, AppState>) -> CmdRes
 /// 音楽フォルダの登録を外す (中身はそのまま)
 #[tauri::command(async)]
 pub fn remove_pc_folder(state: State<AppState>, path: String) -> CmdResult<()> {
-    Ok(state.zen.prefs.remove_pc_folder(&path)?)
+    Ok(state.zen.pc.remove_folder(&path)?)
 }
 
 /// 音楽フォルダの並び順 (登録済みのフォルダの並べ替えだけ)

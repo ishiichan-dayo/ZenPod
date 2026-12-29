@@ -28,6 +28,8 @@ pub enum AppEvent {
     PcScanProgress(Count),
     /// PC の音楽フォルダの読み込みで、新しく読めた曲 (初めて開くときは時間がかかるので、読めた順に少しずつ出す)
     PcScanTracks(PcScanTracks),
+    /// 監視している PC の音楽フォルダの中が変わった (登録フォルダの場所)
+    PcFolderChanged(String),
     /// PC の音楽フォルダの動画と写真の数 (曲のタグを読む前のフォルダの走査で分かる。サイドバーに出す)
     PcMedia(PcMedia),
     /// PC のフォルダの動画の情報を新しく読めた分 (ビデオの画面を開いたとき)
@@ -55,6 +57,7 @@ impl AppEvent {
             AppEvent::RockboxReread(_) => "rockbox-reread-done",
             AppEvent::PcScanProgress(_) => "pc-scan-progress",
             AppEvent::PcScanTracks(_) => "pc-scan-tracks",
+            AppEvent::PcFolderChanged(_) => "pc-folder-changed",
             AppEvent::PcMedia(_) => "pc-media",
             AppEvent::PcVideoInfo(_) => "pc-video-info",
             AppEvent::AlbumRemoval(_) => "album-removal",

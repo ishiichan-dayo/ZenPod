@@ -107,6 +107,20 @@ for (const f of rustFiles) {
 }
 
 const missing = [...keys].filter((k) => !(k in dict));
+const zh = JSON.parse(fs.readFileSync("src/locales/zh-CN.json", "utf8"));
+const variables = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join(",");
+// 翻訳が追いつかなくてもビルドを止めない。既に訳した文言の変数や改行の違いはエラーにする。
+const missingZh = Object.keys(dict).filter((key) => !(key in zh));
+const invalidZh = Object.keys(zh).filter((key) => {
+  const text = zh[key];
+  return typeof text !== "string" || !text.trim()
+    || variables(text) !== variables(key) || text.split("\n").length !== key.split("\n").length;
+});
+if (invalidZh.length) console.error("zh-CN: 空の訳、変数や改行が一致しない訳", invalidZh);
+if (!process.argv.includes("--keys")) {
+  console.log(`zh-CN: 辞書 ${Object.keys(zh).length} 件 / 未翻訳 ${missingZh.length} 件`);
+  if (missingZh.length) console.warn(missingZh);
+}
 const unused = Object.keys(dict).filter((k) => !keys.has(k));
 
 if (process.argv.includes("--keys")) {
@@ -118,4 +132,4 @@ if (process.argv.includes("--keys")) {
   if (rustLoose.length) console.log(`\nRust で t!() で包んでいない日本語 (${rustLoose.length}):\n` + rustLoose.map((k) => `  ${k}`).join("\n"));
   if (loose.length) console.log(`\ntr() で包んでいない日本語 (${loose.length}):\n` + loose.slice(0, process.env.ALL ? 9999 : 40).map((k) => `  ${k}`).join("\n") + (loose.length > (process.env.ALL ? 9999 : 40) ? `\n  … ほか ${loose.length - 40} 件` : ""));
 }
-process.exit(missing.length ? 1 : 0);
+process.exit(missing.length || invalidZh.length ? 1 : 0);

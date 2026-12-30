@@ -4480,6 +4480,14 @@ input.switch:disabled {
   border-radius: 8px;
   background: var(--bg);
 }
+.language-seg {
+  max-width: 100%;
+  grid-auto-columns: minmax(max-content, 1fr);
+}
+.language-seg .seg-item span {
+  padding-inline: clamp(5px, 1.35vw, 16px);
+  white-space: nowrap;
+}
 .seg-item {
   position: relative;
   z-index: 1;

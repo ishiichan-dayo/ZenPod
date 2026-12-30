@@ -1,6 +1,6 @@
 /**
  * 画面の文言の翻訳。日本語の文言そのものをキーにして、辞書 (locales/*.json) から引く。
- * 辞書に無い文言は日本語のまま出す (訳の漏れがあっても画面は壊れない)。
+ * 中国語の訳が無いときは英語を使い、英語の訳も無いときは日本語のまま出す。
  *
  * - 値の埋め込み: t("{n} 曲を選択中", { n: 3 })
  * - 英語の単数 / 複数: 訳を "{n} song|{n} songs" のように | で分けると、n が 1 なら前、それ以外は後
@@ -10,26 +10,31 @@
 // JS の名前として書き出される。「・」は Unicode 15.1 から名前に使える字になったが、古い ICU の WebKit
 // (Ubuntu 22.04 の 2.50 など) は構文エラーにして、画面の JS が 1 行も動かない
 import enText from "./locales/en.json?raw";
+import zhText from "./locales/zh-CN.json?raw";
 
+const zhCN: Record<string, string> = JSON.parse(zhText);
 const en: Record<string, string> = JSON.parse(enText);
 
-export type Lang = "ja" | "en";
+export type Lang = "ja" | "en" | "zh-CN";
 
-const DICTS: Record<Exclude<Lang, "ja">, Record<string, string>> = { en };
-
-let dict: Record<string, string> | null = null;
 export let lang: Lang = "ja";
 
 export function setLang(l: Lang) {
   lang = l;
-  dict = l === "ja" ? null : DICTS[l];
   document.documentElement.lang = l;
 }
 
-/** 設定で選んだ言語。選んでいなければ OS (WebView) の言語。日本語以外は英語 */
+/** 設定を優先し、指定がなければ起動時のダイアログと同じ規則で言語を選ぶ。 */
 export function detectLang(pref: string | null): Lang {
-  if (pref === "ja" || pref === "en") return pref;
-  return navigator.language.toLowerCase().startsWith("ja") ? "ja" : "en";
+  if (pref === "ja" || pref === "en" || pref === "zh-CN") return pref;
+  const [primary, subtag] = navigator.language.toLowerCase().split(/[-_]/);
+  // スクリプト指定がある場合は地域より優先する (例: zh-Hant-CN は英語)。
+  if (primary === "zh" && (subtag === undefined || ["hans", "cn", "sg", "my"].includes(subtag))) return "zh-CN";
+  return primary === "ja" ? "ja" : "en";
+}
+
+export function dateLocale(): string | undefined {
+  return lang === "ja" ? "ja-JP" : lang === "zh-CN" ? lang : undefined;
 }
 
 /** 同じ日本語でも場面で訳し分けたいときは、キーの頭に "@場面:" を付ける (日本語ではこの印を外して出す) */
@@ -37,12 +42,20 @@ function plain(key: string): string {
   return key.startsWith("@") ? key.slice(key.indexOf(":") + 1) : key;
 }
 
+/** 英語で補った文言には英語の単数 / 複数の規則を使う。 */
+function dictionaryFor(key: string) {
+  if (lang === "ja") return null;
+  if (lang === "zh-CN" && typeof zhCN[key] === "string") return zhCN;
+  return typeof en[key] === "string" ? en : null;
+}
+
 export function t(key: string, vars?: Record<string, string | number>): string {
+  const dict = dictionaryFor(key);
   let s = dict?.[key] ?? plain(key);
   if (vars) {
     // n は数か、桁区切り付きの文字列 ("1,234")
     const n = typeof vars.n === "number" ? vars.n : typeof vars.n === "string" ? Number(vars.n.replace(/[,\s]/g, "")) : NaN;
-    if (s.includes("|") && !Number.isNaN(n)) {
+    if (dict === en && s.includes("|") && !Number.isNaN(n)) {
       const [one, many] = s.split("|");
       s = n === 1 ? one : many;
     }
@@ -71,7 +84,8 @@ export function translateStatic(root: Element) {
       origText.set(n, orig);
     }
     const key = orig.trim();
-    const next = key && dict?.[key] ? orig.replace(key, dict[key]) : orig;
+    const translated = dictionaryFor(key)?.[key];
+    const next = key && translated ? orig.replace(key, translated) : orig;
     if (n.nodeValue !== next) n.nodeValue = next;
   }
   root.querySelectorAll("*").forEach((el) => {
@@ -85,7 +99,7 @@ export function translateStatic(root: Element) {
       }
       if (!(a in saved)) saved[a] = cur;
       const v = saved[a];
-      const next = dict?.[v] ?? v;
+      const next = dictionaryFor(v)?.[v] ?? v;
       if (cur !== next) el.setAttribute(a, next);
     }
   });

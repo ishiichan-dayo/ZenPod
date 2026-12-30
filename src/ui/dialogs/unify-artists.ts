@@ -76,7 +76,7 @@ export async function unifyArtists() {
             ${g.names
               .map(
                 (n, ni) => `<label class="uv-name"><input type="radio" name="uv-${gi}" value="${ni}" ${n.name === g.suggested ? "checked" : ""}>
-                <span class="uv-label" title="${esc(n.name)}">${esc(n.name)}</span><span class="muted">${n.count.toLocaleString()} ${esc(tr("曲"))}</span></label>`,
+                <span class="uv-label" title="${esc(n.name)}">${esc(n.name)}</span><span class="muted">${esc(tr("{n} 曲", { n: n.count.toLocaleString() }))}</span></label>`,
               )
               .join("")}
           </div>`,

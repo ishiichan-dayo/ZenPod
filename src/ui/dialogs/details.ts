@@ -1,6 +1,6 @@
 // 曲の詳細情報
 
-import { lang, t as tr } from "../../i18n";
+import { dateLocale, t as tr } from "../../i18n";
 import { fmtBytes, fmtDur } from "../../domain/format";
 import { esc } from "../dom";
 import { call, toast } from "../feedback";
@@ -67,7 +67,7 @@ const MEDIA_TYPES: Record<number, string> = {
 export async function showDetails(id: string) {
   const t = findTrack(id);
   if (!t) return;
-  const date = (sec: number) => (sec ? new Date(sec * 1000).toLocaleString(lang === "ja" ? "ja-JP" : undefined) : "—");
+  const date = (sec: number) => (sec ? new Date(sec * 1000).toLocaleString(dateLocale()) : "—");
   const khz = (hz: number) => `${(hz / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 })} kHz`;
   const ch = (n: number) => (n === 1 ? tr("モノラル") : n === 2 ? tr("ステレオ") : `${n} ch`);
   const bytes = (n: number) => tr("{a} ({n} バイト)", { a: fmtBytes(n), n: n.toLocaleString() });

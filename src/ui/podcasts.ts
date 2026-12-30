@@ -1,6 +1,6 @@
 // ポッドキャスト: 購読の一覧の読み込み・番組の画面・回の画像・選択・メニュー・登録
 
-import { lang, t as tr } from "../i18n";
+import { dateLocale, t as tr } from "../i18n";
 import { invoke } from "../infra/tauri";
 import { currentFeed, epOnIpod, epPlayed, isPodView, newEpisodeCount, pod } from "../app/podcasts";
 import { writable } from "../app/selectors";
@@ -534,7 +534,7 @@ function episodeMenuItems(f: PodFeed, eps: PodEpisode[]): MenuItem[] {
 
 /** 番組の詳細 (説明の全文・作者・サイト・フィード・回の数など)。曲の「詳細情報」と同じ形 */
 async function showPodDetails(f: PodFeed) {
-  const date = (sec: number) => (sec ? new Date(sec * 1000).toLocaleString(lang === "ja" ? "ja-JP" : undefined) : "—");
+  const date = (sec: number) => (sec ? new Date(sec * 1000).toLocaleString(dateLocale()) : "—");
   const rows = (items: [string, string][]) =>
     items
       .filter(([, v]) => v)

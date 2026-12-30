@@ -138,12 +138,14 @@ export async function openSettings() {
     <h2 class="set-head">${esc(tr("一般"))}</h2>
     <div class="set-card">
       <div class="set-title">${esc(tr("言語 / Language"))}</div>
-      <div class="seg" role="radiogroup" aria-label="${esc(tr("言語 / Language"))}">
+      <div class="seg language-seg" role="radiogroup" aria-label="${esc(tr("言語 / Language"))}">
         ${(
           [
             ["system", tr("システムに合わせる")],
             ["ja", tr("日本語")],
             ["en", "English"],
+            // tr: 訳さない (言語名はその言語の表記で表示する)
+            ["zh-CN", "简体中文"],
           ] as [string, string][]
         )
           .map(

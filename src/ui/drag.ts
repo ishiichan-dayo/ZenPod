@@ -156,7 +156,7 @@ export function onMouseMove(e: MouseEvent) {
     drag.ids = drag.pending.ids();
     const g = $("drag-ghost");
     const art = drag.pending.art();
-    g.innerHTML = `${art ? `<img src="${art}" alt="">` : ""}<span>${drag.ids.length.toLocaleString()} ${esc(tr("曲"))}</span>`;
+    g.innerHTML = `${art ? `<img src="${art}" alt="">` : ""}<span>${esc(tr("{n} 曲", { n: drag.ids.length.toLocaleString() }))}</span>`;
     g.classList.remove("hidden");
   }
   if (!drag.active) return;

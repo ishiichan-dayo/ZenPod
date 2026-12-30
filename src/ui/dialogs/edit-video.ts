@@ -1,7 +1,7 @@
 // 動画の情報の編集とアートワーク。iPod OS は iTunes の「情報を見る」と同じ形 (詳細・アートワーク・説明・オプション・
 // 読みがな・ファイル) で iTunesDB に書く。Rockbox は動画のタグを読まないので、タイトル (ファイル名) と番組名 (フォルダ) だけ
 
-import { lang, t as tr } from "../../i18n";
+import { dateLocale, t as tr } from "../../i18n";
 import { isRockbox, writable } from "../../app/selectors";
 import { state } from "../../app/state";
 import { setVideos, vis } from "../../app/visual";
@@ -265,7 +265,7 @@ export function editVideos(ids: string[]) {
     .join("")}</div>`;
 
   // ---- ファイル (1 本のとき)。映像と音声は開いたときに読む
-  const date = (sec: number) => (sec ? new Date(sec * 1000).toLocaleString(lang === "ja" ? "ja-JP" : undefined) : "—");
+  const date = (sec: number) => (sec ? new Date(sec * 1000).toLocaleString(dateLocale()) : "—");
   const fileRows = one
     ? (
         [

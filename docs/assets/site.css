@@ -172,8 +172,9 @@ code {
 html:lang(en) .hero h1 { line-height: 1.15; letter-spacing: -0.02em; }
 .hero .lead { max-width: 36em; margin: 24px auto 0; font-size: 19px; color: var(--sub); }
 .hero .cta { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 16px 24px; margin-top: 32px; }
+.hero .meta span { display: inline-block; }
 .hero .meta { margin-top: 16px; font-size: 14px; color: var(--sub); }
-.hero .stage { margin-top: 56px; }
+.hero .stage { margin-top: 56px; padding-bottom: 120px; }
 
 .seg {
   position: relative;
@@ -218,18 +219,50 @@ html:lang(en) .hero h1 { line-height: 1.15; letter-spacing: -0.02em; }
   margin: 32px auto 0;
   aspect-ratio: 3 / 2;
   border-radius: 12px;
-  overflow: hidden;
   box-shadow: 0 0 0 1px var(--ring), 0 24px 64px var(--shade);
   background: var(--card);
 }
-.window img { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity 400ms; }
+.window > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; transition: opacity 400ms; }
 .window[data-mode="ipod"] .rb, .window[data-mode="rockbox"] .os { opacity: 0; }
+
+/* The iPod next to the app window: the same device, showing the menu of each firmware. Sized in em */
+.device {
+  position: absolute;
+  right: -40px;
+  bottom: -56px;
+  width: 15em;
+  height: 24.6em;
+  font-size: 16px;
+  border-radius: 1.9em;
+  background: linear-gradient(#fbfcfd, #dfe3e9);
+  box-shadow: inset 0 0 0 1px #c3c9d2, 0 24px 56px var(--shade);
+  color: #1d2534;
+  text-align: left;
+}
+.device .screen { position: absolute; top: 1.3em; left: 1.2em; width: 12.6em; height: 9.9em; border-radius: 0.4em; overflow: hidden; box-shadow: 0 0 0 2px #1d2534; transition: opacity 400ms; }
+.device b { display: block; font-size: 0.8em; line-height: 1.8; text-align: center; }
+.device ul { margin: 0; padding: 0; list-style: none; }
+.device li { padding: 0 0.6em; font-size: 0.8em; font-weight: 700; line-height: 1.72; white-space: nowrap; }
+.device .os { background: #fff; }
+.device .os b { background: linear-gradient(#fdfdfe, #dfe4ec); border-bottom: 1px solid #c9d0db; }
+.device .os ul { width: 54%; }
+.device .os .on { background: linear-gradient(#5aa2ff, #2b6de0); color: #fff; }
+.device .os img { position: absolute; top: 1.5em; right: 0; width: 46%; height: calc(100% - 1.5em); object-fit: cover; }
+.device .rb { background: #10151f; color: #dbe3ef; }
+.device .rb b { border-bottom: 1px solid #3a4458; color: #ffc83d; }
+.device .rb li { font-weight: 400; }
+.device .rb .on { background: #ffc83d; color: #10151f; }
+.device .wheel { position: absolute; left: 2.25em; bottom: 1.5em; width: 10.5em; height: 10.5em; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1px #c8ced8; }
+.device .wheel span { position: absolute; top: 1.2em; left: 0; right: 0; text-align: center; font-size: 0.7em; font-weight: 700; line-height: 1; letter-spacing: 0.08em; color: #8a93a2; }
+.device .wheel i { position: absolute; inset: 35%; border-radius: 50%; background: linear-gradient(#f1f3f6, #d9dde4); box-shadow: inset 0 0 0 1px #c3c9d2; }
 @media (max-width: 760px) {
   .hero { padding-top: 48px; }
   .hero .icon { width: 72px; height: 72px; }
   .hero .lead { font-size: 17px; }
   .seg button { min-width: 0; }
   .window { border-radius: 8px; }
+  .device { right: -8px; bottom: -88px; font-size: 9px; }
+  .hero .stage { padding-bottom: 136px; }
 }
 @media (max-width: 400px) {
   .hero h1 { font-size: 28px; }
@@ -275,7 +308,8 @@ html:lang(en) .section-head h2 { line-height: 1.2; }
 .feature.wide .shot { margin: 0; padding: 0; }
 .feature.wide .shot img { border-radius: 8px 0 0 8px; }
 .yomi-eg { margin-top: 16px; font-size: 22px; font-weight: 700; }
-.yomi-eg span { color: var(--accent); }
+.yomi-eg span, .name-eg span { color: var(--accent); }
+.feature .name-eg { margin-top: 16px; color: var(--ink); font-weight: 700; }
 @media (max-width: 860px) {
   .features { grid-template-columns: 1fr; gap: 24px; }
   .feature { padding: 32px 24px 0; }
@@ -301,13 +335,15 @@ thead th { font-size: 14px; color: var(--sub); font-weight: 700; background: var
 tbody th { font-weight: 700; white-space: nowrap; }
 .compare td { width: 40%; }
 .compare tbody th { width: 20%; }
-.models td { white-space: nowrap; width: 1%; }
+.models { table-layout: fixed; }
+.models th:nth-child(2), .models td:nth-child(2) { width: 38%; }
+.models th:nth-child(3), .models td:nth-child(3) { width: 18%; }
 .models tbody th { white-space: normal; }
 .yes, .no, .part { font-weight: 700; }
 .yes { color: var(--ok); }
 .part { color: var(--warn); }
 .no { color: var(--sub); font-weight: 400; }
-td small { display: block; color: var(--sub); font-size: 14px; font-weight: 400; white-space: normal; }
+.models small { display: block; color: var(--sub); font-size: 14px; font-weight: 400; white-space: normal; word-break: keep-all; }
 .notes { margin-top: 32px; padding-left: 1.2em; color: var(--sub); font-size: 16px; }
 .notes li + li { margin-top: 8px; }
 @media (max-width: 640px) {
@@ -320,7 +356,7 @@ td small { display: block; color: var(--sub); font-size: 14px; font-weight: 400;
   .compare tr { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
   .compare tbody tr:last-child { border-bottom: 0; }
   /* Supported iPods: one block per model, the two modes side by side under the name */
-  .models, .models tbody, .models th, .models td { display: block; width: auto; }
+  .models, .models tbody, .models th, .models td:nth-child(n) { display: block; width: auto; }
   .models thead { display: none; }
   .models tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; padding: 16px; border-bottom: 1px solid var(--line); }
   .models tbody tr:last-child { border-bottom: 0; }
@@ -343,6 +379,8 @@ td small { display: block; color: var(--sub); font-size: 14px; font-weight: 400;
 .dl h3 { font-size: 22px; }
 .dl .req { margin-top: 4px; font-size: 14px; color: var(--sub); }
 .dl .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.dl .cmd { margin-top: 16px; }
+.dl .cmd code { display: inline-block; padding: 4px 16px; border-radius: 8px; font-size: 14px; user-select: all; -webkit-user-select: all; }
 .dl .first { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--sub); line-height: 1.7; }
 .release { margin-top: 32px; text-align: center; font-size: 15px; color: var(--sub); }
 @media (max-width: 860px) { .downloads { grid-template-columns: 1fr; } }

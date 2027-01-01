@@ -25,10 +25,13 @@ https://github.com/user-attachments/assets/ec41166c-ef58-4174-b428-4b8eb114418e
 
 - **iPod OS と Rockbox の両方に対応**：左上の「iPod OS | Rockbox」で切り替え。Rockbox を入れた iPod なら、両方の曲を 1 台に入れて使い分けられます
 - **ドロップするだけで転送**：FLAC・Ogg・Opus などは iPod OS 用に自動で変換（Rockbox にはそのまま）。アートワーク・歌詞も一緒に
+- **容量に合わせて変換して転送**：AAC か MP3 とビットレートを選べます。何曲かを同時に変換し、PC の元のファイルは変わりません
+- **アーティスト一覧が散らからない**：「A feat. B」のようなアーティスト名をアルバムアーティストにそろえ、共演者は曲名に移せます（iPod OS、設定でオン）
 - **Rockbox のデータベースを PC で作成**：取り出せばすぐ「データベース」から曲を探せます
 - **日本語の曲がちゃんと並ぶ**：転送するときに読みを自動で付けます（辞書は内蔵）
-- **PC の音楽ファイルの整理**：タグの編集、曲情報とアートワークのネット検索、ファイル名の一括変更
+- **PC の音楽ファイルの整理**：タグの編集、曲情報とアートワークのネット検索、ファイル名の一括変更。フォルダに足した曲は一覧に自動で出ます
 - **ポッドキャスト・動画・写真・スマートプレイリスト**にも対応
+- 画面は日本語・英語・簡体字中国語
 
 機能の詳しい説明・画面・よくある質問は **[サイト](https://ishiichan-dayo.github.io/ZenPod/)** にあります。
 
@@ -61,6 +64,12 @@ https://github.com/user-attachments/assets/ec41166c-ef58-4174-b428-4b8eb114418e
 | Windows 10 / 11（64 bit） | `ZenPod_x.y.z_x64-setup.exe` |
 | macOS（Intel / Apple Silicon） | `ZenPod_x.y.z_universal.dmg` |
 | Linux（x86_64、試験的） | `ZenPod_x.y.z_amd64.AppImage`（Debian / Ubuntu は `.deb` も可） |
+
+Windows は winget でも入れられます。
+
+```
+winget install zenpod
+```
 
 一度インストールすれば、以降はアプリが新しいバージョンを知らせてくれます。iPod OS モードで FLAC などを変換するには ffmpeg が必要です（Windows / macOS はアプリからワンクリックで入れられます）。
 

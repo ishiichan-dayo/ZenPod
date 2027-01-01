@@ -72,7 +72,7 @@
       </a>
       <a data-umami-event="other-os" href="#download">ほかの OS</a>
     </div>
-    <p class="meta">無料、広告なし、アカウント登録なし。Windows、macOS、Linux 用。</p>
+    <p class="meta"><span>無料、オープンソース、広告なし、</span><span>アカウント登録なし。</span><span>Windows、macOS、Linux 用。</span></p>
 
     <div class="stage">
       <div class="seg" data-mode-seg role="group" aria-label="モード">
@@ -80,11 +80,16 @@
         <button type="button" data-mode="ipod" aria-pressed="true">iPod OS</button>
         <button type="button" data-mode="rockbox" aria-pressed="false">Rockbox</button>
       </div>
-      <p class="seg-note" data-note="ipod">Apple の純正ファームウェアの曲の一覧（iTunesDB）に登録します。</p>
-      <p class="seg-note" data-note="rockbox" hidden>曲をファイルのまま <code>Music/アーティスト/アルバム/</code> に整理して置きます。</p>
+      <p class="seg-note" data-note="ipod">Apple の純正ファームウェアの曲の一覧（iTunesDB）に登録します。FLAC は iPod で再生できる ALAC に変換します。</p>
+      <p class="seg-note" data-note="rockbox" hidden>曲をファイルのまま <code>Music/アーティスト/アルバム/</code> に整理して置きます。FLAC もそのまま入ります。</p>
       <div class="window" data-mode="ipod">
         <img class="os" src="assets/img/hero-ipod-ja.webp" width="1600" height="1067" fetchpriority="high" alt="ZenPod で iPod を iPod OS モードで開いた画面">
         <img class="rb" src="assets/img/hero-rockbox-ja.webp" width="1600" height="1067" alt="同じ iPod を Rockbox モードで開いた画面" loading="lazy">
+        <div class="device" aria-hidden="true">
+          <div class="screen os"><b>ミュージック</b><ul><li>Cover Flow</li><li>プレイリスト</li><li>アーティスト</li><li class="on">アルバム</li><li>曲</li><li>ジャンル</li></ul><img src="assets/img/cover.webp" width="240" height="240" alt=""></div>
+          <div class="screen rb"><b>データベース</b><ul><li>アルバムアーティスト</li><li>アーティスト</li><li class="on">アルバム</li><li>ジャンル</li><li>作曲者</li><li>曲</li></ul></div>
+          <div class="wheel"><span>MENU</span><i></i></div>
+        </div>
       </div>
     </div>
   </div>
@@ -124,9 +129,20 @@
       <article class="feature wide">
         <div>
           <h3>PC の音楽ファイルの<wbr>整理にも</h3>
-          <p>PC の音楽フォルダを登録すると、iPod と同じ画面で整えられます。タグの編集、MusicBrainz からの曲情報の取得、ジャケットの検索、ファイル名の一括変更。iPod を持っていなくても使えます。</p>
+          <p>PC の音楽フォルダを登録すると、iPod と同じ画面で整えられます。タグの編集、MusicBrainz からの曲情報の取得、ジャケットの検索、ファイル名の一括変更。フォルダに曲を足すと、一覧にも自動で出ます。動画と写真も見られます。iPod を持っていなくても使えます。</p>
         </div>
         <figure class="shot"><img src="assets/img/card-organize-ja.webp" width="1200" height="900" alt="PC の音楽フォルダの曲の一覧" loading="lazy"></figure>
+      </article>
+      <article class="feature">
+        <h3>容量に合わせて、<wbr>変換して転送</h3>
+        <p>AAC か MP3 とビットレートを選ぶと、iPod に入れるコピーだけを変換します。何曲かを同時に変換し、PC の元のファイルは変わりません。</p>
+        <figure class="shot"><img src="assets/img/card-convert-ja.webp" width="1200" height="900" alt="変換先の形式を選ぶ画面" loading="lazy"></figure>
+      </article>
+      <article class="feature">
+        <h3>アーティスト一覧が<wbr>散らからない</h3>
+        <p>設定でオンにすると、アーティスト名をアルバムアーティストにそろえ、共演者は曲名に移します（iPod OS）。</p>
+        <p class="name-eg">Mira Vale feat. Juno Park → <span>Mira Vale</span></p>
+        <figure class="shot"><img src="assets/img/card-artists-ja.webp" width="1200" height="900" alt="iPod のアーティストの一覧。共演者は曲名に付いている" loading="lazy"></figure>
       </article>
       <article class="feature">
         <h3>動画と写真も</h3>
@@ -151,19 +167,31 @@
       </div>
       <div>
         <h3>ジャケットも一緒に</h3>
-        <p>曲に埋め込まれた画像、なければ同じフォルダの <code>cover.jpg</code> などを使います。</p>
+        <p>曲に埋め込まれた画像、なければ同じフォルダの <code>cover.jpg</code> などを使います。縮小して入れると、Rockbox では表示が速くなり、iPod OS では容量を節約できます。</p>
       </div>
       <div>
         <h3>ポッドキャストとオーディオブック</h3>
-        <p>再生した位置を覚えるように入れます。フィードで番組を購読して、まだ聞いていない回を送ることもできます。</p>
+        <p>再生した位置を覚えるように入れます。フィードで番組を購読して、まだ聞いていない回を送ることもできます。iPod OS では、オーディオブックの章の一覧も入ります。</p>
       </div>
       <div>
         <h3>スマートプレイリスト</h3>
         <p>iTunes と同じように条件を組み合わせて作れます。iTunes の XML や <code>.m3u8</code> から取り込めます。</p>
       </div>
       <div>
+        <h3>プレイリストの並び替え</h3>
+        <p>曲名、アーティスト、追加日などで並べるか、ドラッグで動かして保存。あとから足した曲も、同じ並べ方の位置に入れられます。</p>
+      </div>
+      <div>
         <h3>自動アップデート</h3>
         <p>新しい版が出ると、起動したときにお知らせします。ワンクリックで更新できます。</p>
+      </div>
+      <div>
+        <h3>3 つの言語</h3>
+        <p>画面は日本語、英語、簡体字中国語から選べます。</p>
+      </div>
+      <div>
+        <h3>オープンソース</h3>
+        <p><a data-umami-event="github" data-umami-event-where="features" href="https://github.com/ishiichan-dayo/ZenPod">ソースコード</a>を GPL-3.0 で公開しています。</p>
       </div>
     </div>
   </div>
@@ -200,12 +228,12 @@
       <table class="models">
         <thead><tr><th scope="col">機種</th><th scope="col">iPod OS</th><th scope="col">Rockbox</th></tr></thead>
         <tbody>
-          <tr><th scope="row">iPod classic 6G / 6.5G / 7G（80、120、160 GB）</th><td class="yes" data-label="iPod OS">対応</td><td class="yes" data-label="Rockbox">対応</td></tr>
+          <tr><th scope="row">iPod classic 6G / 6.5G / 7G<small>80、120、160 GB</small></th><td class="yes" data-label="iPod OS">対応</td><td class="yes" data-label="Rockbox">対応</td></tr>
           <tr><th scope="row">iPod video 5G / 5.5G</th><td class="yes" data-label="iPod OS">対応</td><td class="yes" data-label="Rockbox">対応</td></tr>
           <tr><th scope="row">iPod nano 3G / 4G</th><td class="yes" data-label="iPod OS">対応</td><td class="no" data-label="Rockbox">非対応</td></tr>
           <tr><th scope="row">iPod photo、iPod nano 1G / 2G</th><td class="yes" data-label="iPod OS">対応</td><td class="yes" data-label="Rockbox">対応</td></tr>
-          <tr><th scope="row">iPod 1G〜4G（白黒液晶）、iPod mini</th><td class="part" data-label="iPod OS">曲のみ<small>アートワーク非対応の画面のため</small></td><td class="yes" data-label="Rockbox">対応</td></tr>
-          <tr><th scope="row">iPod nano 5G</th><td class="part" data-label="iPod OS">対応<small>iTunes で一度同期が必要</small></td><td class="no" data-label="Rockbox">非対応</td></tr>
+          <tr><th scope="row">iPod 1G〜4G、iPod mini<small>白黒液晶</small></th><td class="part" data-label="iPod OS">曲のみ<small>アートワーク<wbr>非対応の<wbr>画面のため</small></td><td class="yes" data-label="Rockbox">対応</td></tr>
+          <tr><th scope="row">iPod nano 5G</th><td class="part" data-label="iPod OS">対応<small>iTunes で<wbr>一度同期が必要</small></td><td class="no" data-label="Rockbox">非対応</td></tr>
           <tr><th scope="row">iPod nano 6G / 7G</th><td class="yes" data-label="iPod OS">対応</td><td class="no" data-label="Rockbox">非対応</td></tr>
           <tr><th scope="row">iPod shuffle 1G〜4G</th><td class="part" data-label="iPod OS">曲のみ<small>画面が無いため</small></td><td class="no" data-label="Rockbox">非対応</td></tr>
           <tr><th scope="row">iPod touch</th><td class="no" data-label="iPod OS">非対応</td><td class="no" data-label="Rockbox">非対応</td></tr>
@@ -234,6 +262,7 @@
         <div class="buttons">
           <a class="button" data-asset="windows" data-umami-event="download" data-umami-event-where="download-section" data-umami-event-os="windows" href="https://github.com/ishiichan-dayo/ZenPod/releases/latest">ダウンロード <span class="size"></span></a>
         </div>
+        <p class="cmd"><code>winget install zenpod</code></p>
         <p class="first">初めて開くと「Windows によって PC が保護されました」と出ます。「詳細情報」から「実行」を押してください。</p>
       </div>
       <div class="dl" data-os="mac">

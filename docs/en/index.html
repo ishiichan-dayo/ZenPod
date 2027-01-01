@@ -72,7 +72,7 @@
       </a>
       <a data-umami-event="other-os" href="#download">Other platforms</a>
     </div>
-    <p class="meta">Free, no ads, no account. For Windows, macOS and Linux.</p>
+    <p class="meta"><span>Free and open source, no ads, no account.</span> <span>For Windows, macOS and Linux.</span></p>
 
     <div class="stage">
       <div class="seg" data-mode-seg role="group" aria-label="Mode">
@@ -80,11 +80,16 @@
         <button type="button" data-mode="ipod" aria-pressed="true">iPod OS</button>
         <button type="button" data-mode="rockbox" aria-pressed="false">Rockbox</button>
       </div>
-      <p class="seg-note" data-note="ipod">Songs are added to the library of Apple’s firmware (iTunesDB).</p>
-      <p class="seg-note" data-note="rockbox" hidden>Songs stay plain files, organized as <code>Music/Artist/Album/</code>.</p>
+      <p class="seg-note" data-note="ipod">Songs are added to the library of Apple’s firmware (iTunesDB). FLAC is converted to ALAC, which the iPod can play.</p>
+      <p class="seg-note" data-note="rockbox" hidden>Songs stay plain files, organized as <code>Music/Artist/Album/</code>. FLAC goes in as is.</p>
       <div class="window" data-mode="ipod">
         <img class="os" src="../assets/img/hero-ipod-en.webp" width="1600" height="1067" fetchpriority="high" alt="An iPod opened in iPod OS mode in ZenPod">
         <img class="rb" src="../assets/img/hero-rockbox-en.webp" width="1600" height="1067" alt="The same iPod opened in Rockbox mode" loading="lazy">
+        <div class="device" aria-hidden="true">
+          <div class="screen os"><b>Music</b><ul><li>Cover Flow</li><li>Playlists</li><li>Artists</li><li class="on">Albums</li><li>Songs</li><li>Genres</li></ul><img src="../assets/img/cover.webp" width="240" height="240" alt=""></div>
+          <div class="screen rb"><b>Database</b><ul><li>Album Artist</li><li>Artist</li><li class="on">Album</li><li>Genre</li><li>Composer</li><li>Track</li></ul></div>
+          <div class="wheel"><span>MENU</span><i></i></div>
+        </div>
       </div>
     </div>
   </div>
@@ -123,9 +128,20 @@
       <article class="feature wide">
         <div>
           <h3>Tidy up your music files, too</h3>
-          <p>Add your music folders and work on them in the same window as your iPod: edit tags, get song info from MusicBrainz, find artwork and rename files in bulk. You don’t even need an iPod for this.</p>
+          <p>Add your music folders and work on them in the same window as your iPod: edit tags, get song info from MusicBrainz, find artwork and rename files in bulk. Songs you add to a folder show up in the list automatically, and you can view its videos and photos too. You don’t even need an iPod for this.</p>
         </div>
         <figure class="shot"><img src="../assets/img/card-organize-en.webp" width="1200" height="900" alt="Songs in a music folder on the PC" loading="lazy"></figure>
+      </article>
+      <article class="feature">
+        <h3>Convert to fit your iPod</h3>
+        <p>Pick AAC or MP3 and a bitrate, and only the copies that go on your iPod are converted, several songs at a time. The original files on your PC don’t change.</p>
+        <figure class="shot"><img src="../assets/img/card-convert-en.webp" width="1200" height="900" alt="Choosing the format to convert to" loading="lazy"></figure>
+      </article>
+      <article class="feature">
+        <h3>A clean artist list</h3>
+        <p>Turn it on in Settings, and artist names follow the album artist while guests move to the song title (iPod OS).</p>
+        <p class="name-eg">Mira Vale feat. Juno Park → <span>Mira Vale</span></p>
+        <figure class="shot"><img src="../assets/img/card-artists-en.webp" width="1200" height="900" alt="Artists on the iPod, with guest artists in the song titles" loading="lazy"></figure>
       </article>
       <article class="feature">
         <h3>Videos and photos</h3>
@@ -150,19 +166,31 @@
       </div>
       <div>
         <h3>Artwork included</h3>
-        <p>Uses embedded images, or <code>cover.jpg</code> and similar files in the same folder.</p>
+        <p>Uses embedded images, or <code>cover.jpg</code> and similar files in the same folder. Shrink it during transfer for faster display in Rockbox and more free space in iPod OS.</p>
       </div>
       <div>
         <h3>Podcasts and audiobooks</h3>
-        <p>They remember where you stopped. Subscribe to a feed and send the episodes you haven’t heard yet.</p>
+        <p>They remember where you stopped. Subscribe to a feed and send the episodes you haven’t heard yet. In iPod OS mode, audiobook chapters are included.</p>
       </div>
       <div>
         <h3>Smart playlists</h3>
         <p>Combine rules just like in iTunes. Import from iTunes XML and <code>.m3u8</code>.</p>
       </div>
       <div>
+        <h3>Reorder playlists</h3>
+        <p>Sort by title, artist, date added and more, or drag songs around, then save. Songs you add later can go into place too.</p>
+      </div>
+      <div>
         <h3>Automatic updates</h3>
         <p>The app tells you when a new version is out and updates in one click.</p>
+      </div>
+      <div>
+        <h3>Three languages</h3>
+        <p>Use ZenPod in English, Japanese or Simplified Chinese.</p>
+      </div>
+      <div>
+        <h3>Open source</h3>
+        <p>The <a data-umami-event="github" data-umami-event-where="features" href="https://github.com/ishiichan-dayo/ZenPod">source code</a> is available under GPL-3.0.</p>
       </div>
     </div>
   </div>
@@ -199,11 +227,11 @@
       <table class="models">
         <thead><tr><th scope="col">Model</th><th scope="col">iPod OS</th><th scope="col">Rockbox</th></tr></thead>
         <tbody>
-          <tr><th scope="row">iPod classic 6G / 6.5G / 7G (80, 120, 160 GB)</th><td class="yes" data-label="iPod OS">Yes</td><td class="yes" data-label="Rockbox">Yes</td></tr>
+          <tr><th scope="row">iPod classic 6G / 6.5G / 7G<small>80, 120, 160 GB</small></th><td class="yes" data-label="iPod OS">Yes</td><td class="yes" data-label="Rockbox">Yes</td></tr>
           <tr><th scope="row">iPod video 5G / 5.5G</th><td class="yes" data-label="iPod OS">Yes</td><td class="yes" data-label="Rockbox">Yes</td></tr>
           <tr><th scope="row">iPod nano 3G / 4G</th><td class="yes" data-label="iPod OS">Yes</td><td class="no" data-label="Rockbox">No</td></tr>
           <tr><th scope="row">iPod photo, iPod nano 1G / 2G</th><td class="yes" data-label="iPod OS">Yes</td><td class="yes" data-label="Rockbox">Yes</td></tr>
-          <tr><th scope="row">iPod 1G–4G (monochrome), iPod mini</th><td class="part" data-label="iPod OS">Music only<small>The screen can’t show artwork</small></td><td class="yes" data-label="Rockbox">Yes</td></tr>
+          <tr><th scope="row">iPod 1G–4G, iPod mini<small>Monochrome screen</small></th><td class="part" data-label="iPod OS">Music only<small>The screen can’t show artwork</small></td><td class="yes" data-label="Rockbox">Yes</td></tr>
           <tr><th scope="row">iPod nano 5G</th><td class="part" data-label="iPod OS">Yes<small>Needs one iTunes sync first</small></td><td class="no" data-label="Rockbox">No</td></tr>
           <tr><th scope="row">iPod nano 6G / 7G</th><td class="yes" data-label="iPod OS">Yes</td><td class="no" data-label="Rockbox">No</td></tr>
           <tr><th scope="row">iPod shuffle 1G–4G</th><td class="part" data-label="iPod OS">Music only<small>No screen</small></td><td class="no" data-label="Rockbox">No</td></tr>
@@ -233,6 +261,7 @@
         <div class="buttons">
           <a class="button" data-asset="windows" data-umami-event="download" data-umami-event-where="download-section" data-umami-event-os="windows" href="https://github.com/ishiichan-dayo/ZenPod/releases/latest">Download <span class="size"></span></a>
         </div>
+        <p class="cmd"><code>winget install zenpod</code></p>
         <p class="first">The first time, you may see “Windows protected your PC”. Click “More info”, then “Run anyway”.</p>
       </div>
       <div class="dl" data-os="mac">

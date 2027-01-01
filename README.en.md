@@ -25,9 +25,12 @@ https://github.com/user-attachments/assets/2299ad84-81b5-4767-9473-17d8b059194f
 
 - **Works with both iPod OS and Rockbox**: switch with "iPod OS | Rockbox" at the top left. On a dual-boot iPod with Rockbox, keep songs for both on one iPod
 - **Just drop to transfer**: FLAC, Ogg, Opus and others are converted automatically for iPod OS (and go over as-is to Rockbox). Artwork and lyrics come along too
+- **Convert to fit your iPod**: pick AAC or MP3 and a bitrate. Several songs are converted at a time, and the original files on your PC don't change
+- **A clean artist list**: artist names like "A feat. B" can follow the album artist, with guests moved to the song title (iPod OS, turn it on in Settings)
 - **The Rockbox database, built on your PC**: eject and browse "Database" right away
-- **Tidy up your PC library**: edit tags, look up song info and artwork online, rename files in bulk
+- **Tidy up your PC library**: edit tags, look up song info and artwork online, rename files in bulk. Songs you add to a folder show up automatically
 - **Podcasts, videos, photos and smart playlists** are supported too
+- Available in English, Japanese and Simplified Chinese
 
 Details, screenshots and the FAQ are on the **[website](https://ishiichan-dayo.github.io/ZenPod/en/)**.
 
@@ -60,6 +63,12 @@ Get the file for your OS from the [latest release](https://github.com/ishiichan-
 | Windows 10 / 11 (64-bit) | `ZenPod_x.y.z_x64-setup.exe` |
 | macOS (Intel / Apple Silicon) | `ZenPod_x.y.z_universal.dmg` |
 | Linux (x86_64, experimental) | `ZenPod_x.y.z_amd64.AppImage` (or `.deb` for Debian / Ubuntu) |
+
+On Windows, you can also install it with winget:
+
+```
+winget install zenpod
+```
 
 Once installed, the app lets you know when a new version is available. Converting FLAC and other formats in iPod OS mode requires ffmpeg (one click to install from the app on Windows and macOS).
 
